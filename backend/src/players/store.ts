@@ -3,8 +3,9 @@
  * lõpus üks kord. Kui failitee on antud, salvestatakse kõik ühte JSON-faili.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { renameWithRetry } from '../record/store.js';
 import { START_RATING, newRating, rankTitle } from './elo.js';
 
 export interface PlayerStats {
@@ -82,7 +83,7 @@ export function filePlayers(file: string): PlayerPersistence {
       await mkdir(dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
       await writeFile(tmp, `${JSON.stringify({ players }, null, 2)}\n`, 'utf8');
-      await rename(tmp, file);
+      await renameWithRetry(tmp, file);
     },
   };
 }

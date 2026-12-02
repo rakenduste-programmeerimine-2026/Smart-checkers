@@ -48,6 +48,34 @@ export interface RecordStorage {
   writable(): Promise<boolean>;
 }
 
+/** Vead, mille korral Windows ei luba faili üle kirjutada, kuni keegi seda loeb. */
+const BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/**
+ * Nimetab ajutise faili ümber. Windowsis ebaõnnestub ümbernimetamine (EPERM),
+ * kui sama faili parajasti loetakse (näiteks mängude nimekiri); siis proovitakse
+ * lühikese pausiga uuesti, muidu läheks salvestus kaduma.
+ */
+export async function renameWithRetry(
+  from: string,
+  to: string,
+  { attempts = 10, delayMs = 15, renameFn = rename }: { attempts?: number; delayMs?: number; renameFn?: typeof rename } = {},
+): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await renameFn(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? '';
+      if (!BUSY_CODES.has(code) || i >= attempts) {
+        await rm(from, { force: true }).catch(() => {});
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, delayMs * i));
+    }
+  }
+}
+
 /** Kas salvestis on piisavalt terve, et seda nimekirjas näidata. */
 export function isValidRecord(record: unknown): record is GameRecord {
   const r = record as GameRecord | null;
@@ -74,7 +102,7 @@ export class GameStore implements RecordStorage {
     // Kirjutame ajutisse faili ja nimetame ümber, et pooleli jäänud kirjutamine ei rikuks faili.
     const tmp = `${target}.${process.pid}.tmp`;
     await writeFile(tmp, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
-    await rename(tmp, target);
+    await renameWithRetry(tmp, target);
   }
 
   /** Kas kausta saab kirjutada (proovib ajutist faili). */
