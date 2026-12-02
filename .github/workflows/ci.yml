@@ -47,3 +47,37 @@ jobs:
           done
           docker logs kabe
           exit 1
+
+  arduino:
+    runs-on: ubuntu-latest
+    env:
+      ARDUINOJSON_VERSION: 7.4.2
+    steps:
+      - uses: actions/checkout@v7
+      - name: ArduinoJson testide jaoks
+        run: |
+          mkdir -p /tmp/arduinojson
+          curl -fsSL -o /tmp/arduinojson/ArduinoJson.h \
+            "https://github.com/bblanchon/ArduinoJson/releases/download/v${ARDUINOJSON_VERSION}/ArduinoJson-v${ARDUINOJSON_VERSION}.h"
+      - name: Laua loogika testid
+        run: ARDUINOJSON=/tmp/arduinojson arduino/test/run.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Simulaator päris serveriga
+        run: |
+          (cd backend && npm ci && npm run build)
+          (cd backend && NODE_ENV=production PORT=3000 MDNS=false DATA_DIR=/tmp/kabe \
+            API_TOKEN=ci-api-voti-0123456789 BOARD_TOKEN=ci-laua-voti-0123456789 node dist/server/main.js &)
+          for i in $(seq 1 30); do curl -fsS localhost:3000/health && break; sleep 1; done
+          ARDUINOJSON=/tmp/arduinojson arduino/test/run.sh sim 127.0.0.1 3000 ci-laua-voti-0123456789 laud1
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Kompileeri Arduino UNO R4 WiFi jaoks
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:renesas_uno
+          arduino-cli lib install "Adafruit MCP23017 Arduino Library" "Adafruit NeoPixel" "LiquidCrystal I2C" "ArduinoJson@${ARDUINOJSON_VERSION}"
+          cp arduino/smart-checkers/secrets.example.h arduino/smart-checkers/secrets.h
+          arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi --warnings default arduino/smart-checkers
