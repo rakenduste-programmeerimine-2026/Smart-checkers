@@ -17,6 +17,9 @@ import { createEngineOpponent, type Opponent, type OpponentMove } from './oppone
 
 export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
 
+/** AI põhjenduse pikim lubatud pikkus. */
+export const MAX_REASON_LENGTH = 280;
+
 const MoveChoice = z.object({
   moveIndex: z.number().int().describe('Valitud käigu number nimekirjast'),
   reason: z.string().describe('Üks lühike lause eesti keeles, miks see käik'),
@@ -143,7 +146,9 @@ export function createClaudeOpponent(options: ClaudeOpponentOptions = {}): Oppon
         if (!choice) return useFallback(position, level, 'AI vastus polnud loetav');
         const move = moves[choice.moveIndex];
         if (!move) return useFallback(position, level, `AI valis olematu käigu ${choice.moveIndex}`);
-        return { move, notation: formatMove(move), source: 'claude', reason: choice.reason };
+        // Põhjendus läheb äppi ja LCD-le: piira pikkust ja eemalda juhtmärgid.
+        const reason = choice.reason.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX_REASON_LENGTH);
+        return { move, notation: formatMove(move), source: 'claude', reason };
       } catch (error) {
         options.onError?.(error);
         if (error instanceof Anthropic.AuthenticationError) return useFallback(position, level, 'AI API võti puudub või on vale');

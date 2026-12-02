@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { buildPrompt, createClaudeOpponent, renderBoard } from '../../src/ai/claude.js';
+import { MAX_REASON_LENGTH, buildPrompt, createClaudeOpponent, renderBoard } from '../../src/ai/claude.js';
 import type { Opponent } from '../../src/ai/opponent.js';
 import { formatMove, initialPosition, legalMoves, setupPosition } from '../../src/game/rules.js';
 
@@ -56,6 +56,16 @@ describe('createClaudeOpponent', () => {
     const params = parse.mock.calls[0]![0];
     expect(params.model).toBe('claude-opus-5-5');
     expect(params.fallbacks).toBe('default');
+  });
+
+  it('piirab põhjenduse pikkust ja eemaldab juhtmärgid', async () => {
+    const { client } = fakeClient(() => ({
+      stop_reason: 'end_turn',
+      parsed_output: { moveIndex: 0, reason: `Rida\n\u001b[31mpunane\u0000${'x'.repeat(1000)}` },
+    }));
+    const result = await createClaudeOpponent({ client, fallback }).chooseMove(initialPosition(), 'medium');
+    expect(result?.reason).toMatch(/^Rida \[31mpunane x+$/);
+    expect(result?.reason?.length).toBe(MAX_REASON_LENGTH);
   });
 
   it('ei küsi API-lt, kui käike on ainult üks', async () => {
