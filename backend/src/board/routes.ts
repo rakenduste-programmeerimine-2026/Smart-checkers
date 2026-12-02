@@ -67,14 +67,27 @@ export function registerBoardRoutes(
     const { boardId } = parse(BoardParams, params);
     let controller = boards.get(boardId);
     if (!controller) {
-      if (boards.size >= MAX_BOARDS) throw new HttpError(429, 'Liiga palju lauda');
+      if (boards.size >= MAX_BOARDS) throw new HttpError(429, 'Liiga palju lauda', 'limit_reached');
       controller = new BoardController(boardId, store, options);
       boards.set(boardId, controller);
     }
     return controller;
   };
 
+  /** Ainult olemasolev laud (lugemiseks): trükiviga ei tohi uut lauapesa võtta. */
+  const existing = (params: unknown): BoardController => {
+    const { boardId } = parse(BoardParams, params);
+    const controller = boards.get(boardId);
+    if (!controller) throw new HttpError(404, 'Lauda ei leitud (laud pole veel serveriga ühendust võtnud)', 'board_not_found');
+    return controller;
+  };
+
   const view = (controller: BoardController) => ({ board: controller.status(), display: controller.display() });
+
+  /** Kõik lauad, mida server teab: äpp saab näidata, millised on võrgus. */
+  app.get('/api/boards', async () => ({
+    boards: [...boards.values()].map((c) => c.status()).sort((a, b) => a.id.localeCompare(b.id)),
+  }));
 
   /** Laua põhipäring: mask ja nupud sisse, ekraan ja LED-id välja. */
   app.post('/api/board/:boardId/state', async (req) => {
@@ -83,17 +96,17 @@ export function registerBoardRoutes(
     return controller.update({ mask: body.mask, buttons: body.buttons });
   });
 
-  app.get('/api/board/:boardId', async (req) => view(board(req.params)));
+  app.get('/api/board/:boardId', async (req) => view(existing(req.params)));
 
   /** Laua tervis: ühenduse logi, katkestused ja värisevad reed-lülitid. */
-  app.get('/api/board/:boardId/health', async (req) => ({ health: board(req.params).healthReport() }));
+  app.get('/api/board/:boardId/health', async (req) => ({ health: existing(req.params).healthReport() }));
 
   /** Seob laua äpis loodud mänguga. */
   app.post('/api/board/:boardId/attach', async (req) => {
     const controller = board(req.params);
     const { gameId } = parse(AttachBody, req.body);
     const game = await store.load(gameId);
-    if (!game) throw new HttpError(404, 'Mängu ei leitud');
+    if (!game) throw new HttpError(404, 'Mängu ei leitud', 'game_not_found');
     controller.attach(game);
     return view(controller);
   });
@@ -103,7 +116,7 @@ export function registerBoardRoutes(
     const controller = board(req.params);
     const { gameId } = parse(AttachBody, req.body);
     const game = await store.load(gameId);
-    if (!game) throw new HttpError(404, 'Mängu ei leitud');
+    if (!game) throw new HttpError(404, 'Mängu ei leitud', 'game_not_found');
     controller.startReplay(game);
     return view(controller);
   });
@@ -113,7 +126,7 @@ export function registerBoardRoutes(
     const controller = board(req.params);
     const { puzzleId } = parse(PuzzleBody, req.body);
     const puzzle = puzzles?.get(puzzleId);
-    if (!puzzle) throw new HttpError(404, 'Ülesannet ei leitud');
+    if (!puzzle) throw new HttpError(404, 'Ülesannet ei leitud', 'puzzle_not_found');
     controller.startPuzzle(puzzle);
     reply.status(201);
     return view(controller);

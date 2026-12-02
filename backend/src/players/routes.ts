@@ -12,7 +12,10 @@ const wrap = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (error) {
-    if (error instanceof PlayerError) throw new HttpError(error.statusCode, error.message);
+    if (error instanceof PlayerError) {
+      const code = error.statusCode === 409 ? 'name_taken' : error.statusCode === 404 ? 'player_not_found' : error.statusCode === 429 ? 'limit_reached' : undefined;
+      throw new HttpError(error.statusCode, error.message, code);
+    }
     throw error;
   }
 };
@@ -34,7 +37,7 @@ export function registerPlayerRoutes(app: FastifyInstance, players: PlayerStore)
   app.get('/api/players/:id', async (req) => {
     const { id } = parse(IdParams, req.params);
     const player = await players.publicPlayer(id);
-    if (!player) throw new HttpError(404, 'Mängijat ei leitud');
+    if (!player) throw new HttpError(404, 'Mängijat ei leitud', 'player_not_found');
     return { player };
   });
 
@@ -47,7 +50,7 @@ export function registerPlayerRoutes(app: FastifyInstance, players: PlayerStore)
 
   app.delete('/api/players/:id', async (req, reply) => {
     const { id } = parse(IdParams, req.params);
-    if (!(await players.delete(id))) throw new HttpError(404, 'Mängijat ei leitud');
+    if (!(await players.delete(id))) throw new HttpError(404, 'Mängijat ei leitud', 'player_not_found');
     reply.status(204);
     return null;
   });

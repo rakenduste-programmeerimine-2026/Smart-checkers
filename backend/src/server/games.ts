@@ -98,6 +98,8 @@ export interface GameStoreOptions {
   now?: () => Date;
   /** Kutsutakse üks kord, kui mäng lõpeb (edetabel). */
   onGameOver?: (game: Game, result: GameResult) => void | Promise<void>;
+  /** Kutsutakse iga muutuse järel (push-teavitused). */
+  onChange?: (game: Game) => void;
 }
 
 export const DEFAULT_MAX_GAMES = 500;
@@ -137,6 +139,7 @@ export class GameStore {
   private readonly maxGames: number;
   private readonly now: () => Date;
   private readonly onGameOver: GameStoreOptions['onGameOver'];
+  private readonly onChange: GameStoreOptions['onChange'];
 
   constructor(
     private readonly opponents: Record<OpponentKind, Opponent>,
@@ -147,6 +150,7 @@ export class GameStore {
     this.maxGames = options.maxGames ?? DEFAULT_MAX_GAMES;
     this.now = options.now ?? (() => new Date());
     this.onGameOver = options.onGameOver;
+    this.onChange = options.onChange;
   }
 
   create(options: NewGameOptions, id: string = randomUUID()): Game {
@@ -638,6 +642,11 @@ export class GameStore {
   }
 
   private notify(game: Game): void {
+    try {
+      this.onChange?.(game);
+    } catch (error) {
+      this.onError(error);
+    }
     for (const listener of this.listeners.get(game.id) ?? []) {
       try {
         listener(game);

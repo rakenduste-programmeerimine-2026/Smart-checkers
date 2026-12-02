@@ -117,7 +117,7 @@ describe('sisendi piirid ja päised', () => {
     start({});
     const res = await app.inject({ method: 'GET', url: '/api/olematu' });
     expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual({ error: 'Sellist teed pole' });
+    expect(res.json()).toEqual({ error: 'Sellist teed pole', code: 'route_not_found' });
   });
 
   it('peidab serveri vea üksikasjad', async () => {
@@ -125,7 +125,7 @@ describe('sisendi piirid ja päised', () => {
     app = buildApp({ opponents: { engine: broken, claude: broken } });
     const res = await app.inject({ method: 'POST', url: '/api/ai/move', payload: { opponent: 'engine' } });
     expect(res.statusCode).toBe(500);
-    expect(res.json()).toEqual({ error: 'Serveri viga' });
+    expect(res.json()).toEqual({ error: 'Serveri viga', code: 'internal' });
   });
 
   it('kontrollib laua id-d ja käikude arvu', async () => {

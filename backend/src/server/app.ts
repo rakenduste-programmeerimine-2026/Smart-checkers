@@ -4,6 +4,7 @@
  * Mängud hoitakse praegu mälus (GameStore). Laua lõpp-punktid on failis board/routes.ts.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { applyMove, findMove, formatMove, initialPosition, legalMoves } from '../game/rules.js';
@@ -18,10 +19,11 @@ import { registerPlayerRoutes } from '../players/routes.js';
 import { PlayerStore } from '../players/store.js';
 import { PuzzleLibrary, puzzleGame, type PuzzleDef } from '../puzzles/library.js';
 import type { GameStore as RecordStore } from '../record/store.js';
-import { GameStore, type Game, type GameFilter } from './games.js';
-import { HttpError, parse } from './http.js';
+import { GameStore, MAX_LISTENERS_PER_GAME, type Game, type GameFilter } from './games.js';
+import { HttpError, codeForStatus, parse } from './http.js';
 import { openApiDocument } from './openapi.js';
-import { registerSecurity, type SecurityOptions } from './security.js';
+import { DEFAULT_RATE_LIMIT, registerSecurity, type SecurityOptions } from './security.js';
+import { isPushToken, type PushGameView, type PushNotifier } from '../push/expo.js';
 
 export type { Game } from './games.js';
 
@@ -42,6 +44,23 @@ export interface AppOptions {
   players?: PlayerStore;
   /** Kabeülesanded (vaikimisi sisseehitatud kogu). */
   puzzles?: PuzzleLibrary;
+  /** Kas Claude API võti on seatud (näidatakse /api/info vastuses). */
+  claudeAvailable?: boolean;
+  /** Push-teavitused (vaikimisi välja lülitatud). */
+  push?: PushNotifier;
+}
+
+/** API versioon: suureneb ainult siis, kui muutus pole tagasiühilduv. */
+export const API_VERSION = 1;
+
+/** Serveri versioon package.json-ist (töötab nii src kui ka dist kaustast). */
+export function serverVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
 }
 
 const PuzzleStartBody = z.object({ playerId: z.string().min(1).max(64).optional() }).prefault({});
@@ -95,6 +114,13 @@ const UndoBody = z.object({ expectedPly: z.number().int().min(0).optional() }).p
 
 const ColorSchema = z.enum(['white', 'black']);
 
+const PushBody = z.object({
+  token: z.string().min(1).max(256),
+  color: z.enum(['white', 'black']).optional(),
+  events: z.array(z.enum(['turn', 'end'])).min(1).max(2).optional(),
+});
+const PushDeleteBody = z.object({ token: z.string().min(1).max(256) });
+
 /** Kahe inimese mängus võib öelda, kes alistub või viiki pakub; vaikimisi käigul olev pool. */
 const ResignBody = z.object({ color: ColorSchema.optional() }).prefault({});
 
@@ -125,7 +151,7 @@ function replay(moves: string[]): { position: Position; history: string[] } {
   const history: string[] = [];
   for (const [i, text] of moves.entries()) {
     const move = findMove(position, text);
-    if (!move) throw new HttpError(400, `Käik ${i + 1} ("${text}") pole selles seisus seaduslik`);
+    if (!move) throw new HttpError(400, `Käik ${i + 1} ("${text}") pole selles seisus seaduslik`, 'illegal_move');
     position = applyMove(position, move);
     history.push(formatMove(move));
   }
@@ -249,7 +275,7 @@ function describeScore(score: number): string {
 /** Äpi seis on vananenud: vastus sisaldab praegust mängu, et äpp saaks järele jõuda. */
 class StaleError extends HttpError {
   constructor(readonly game: Game) {
-    super(409, 'Mängu seis on vahepeal muutunud, värskenda');
+    super(409, 'Mängu seis on vahepeal muutunud, värskenda', 'stale');
   }
 }
 
@@ -274,6 +300,20 @@ export function buildApp(options: AppOptions): FastifyInstance {
     records: options.records,
     maxGames: options.maxGames,
     onGameOver: (game, result) => players.record(ratedResults(game, result, players, new Date().toISOString())),
+    onChange: (game) => push?.changed(pushView(game)),
+  });
+  const push = options.push;
+  const AI_NAME = { engine: 'Arvuti', claude: 'Claude' } as const;
+  const pushView = (game: Game): PushGameView => ({
+    id: game.id,
+    ply: game.history.length,
+    turn: game.position.turn,
+    result: store.result(game),
+    opponentName: (color) => {
+      if (game.opponent && color !== game.humanColor) return AI_NAME[game.opponent];
+      const id = game.players[color];
+      return (id && players.peek(id)?.name) || 'Vastane';
+    },
   });
   /** Avatud SSE ühendused, mis serveri sulgemisel lõpetatakse. */
   const streams = new Set<() => void>();
@@ -289,20 +329,21 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (status >= 500) req.log.error({ err: error }, 'Serveri viga');
     const message =
       status >= 500 ? 'Serveri viga' : status === 413 ? 'Päring on liiga suur' : error.message;
+    const code = error instanceof HttpError ? error.code : codeForStatus(status);
     if (error instanceof StaleError) {
-      reply.status(409).send({ error: message, stale: true, game: serializeGame(error.game, store, players) });
+      reply.status(409).send({ error: message, code, stale: true, game: serializeGame(error.game, store, players) });
       return;
     }
-    reply.status(status).send({ error: message });
+    reply.status(status).send({ error: message, code });
   });
 
   app.setNotFoundHandler((_req, reply) => {
-    reply.status(404).send({ error: 'Sellist teed pole' });
+    reply.status(404).send({ error: 'Sellist teed pole', code: 'route_not_found' });
   });
 
   const getGame = async (id: string): Promise<Game> => {
     const game = await store.load(id);
-    if (!game) throw new HttpError(404, 'Mängu ei leitud');
+    if (!game) throw new HttpError(404, 'Mängu ei leitud', 'game_not_found');
     return game;
   };
 
@@ -318,6 +359,33 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   /** API kirjeldus (OpenAPI 3.1) äpi tegijatele. */
   const openapi = openApiDocument();
+  const version = serverVersion();
+  const security = options.security ?? {};
+  const limits = { ...DEFAULT_RATE_LIMIT, ...security.rateLimit };
+
+  /**
+   * Serveri info äpi seadete ekraanile. Nõuab võtit, nii et äpp saab sellega ka
+   * kontrollida, kas sisestatud võti on õige.
+   */
+  app.get('/api/info', async () => ({
+    name: 'smart-checkers',
+    version,
+    apiVersion: API_VERSION,
+    authRequired: Boolean(security.apiToken || security.boardToken),
+    claudeAvailable: options.claudeAvailable ?? false,
+    pushAvailable: Boolean(options.push),
+    features: ['ai', 'clock', 'review', 'analysis', 'puzzles', 'players', 'boards', 'matches', 'sse', 'etag', 'push'].filter(
+      (f) => f !== 'push' || Boolean(options.push),
+    ),
+    limits: {
+      requestsPerMinute: limits.max,
+      aiRequestsPerMinute: limits.aiMax,
+      clockMinutesMax: 180,
+      streamsPerGame: MAX_LISTENERS_PER_GAME,
+      streamsTotal: MAX_SSE_STREAMS,
+      playerNameMax: 24,
+    },
+  }));
   app.get('/api/openapi.json', async () => openapi);
 
   app.post('/api/games', async (req, reply) => {
@@ -326,7 +394,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const chosen = { white: body.players?.white ?? null, black: body.players?.black ?? null };
     if (opponent) chosen[body.humanColor === 'white' ? 'black' : 'white'] = null;
     for (const id of [chosen.white, chosen.black]) {
-      if (id && !(await players.get(id))) throw new HttpError(404, 'Mängijat ei leitud');
+      if (id && !(await players.get(id))) throw new HttpError(404, 'Mängijat ei leitud', 'player_not_found');
     }
     if (chosen.white && chosen.white === chosen.black) throw new HttpError(400, 'Sama mängija ei saa mängida mõlema poolega');
     const game = store.create({
@@ -358,7 +426,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     try {
       game = store.importPdn(pdn);
     } catch (error) {
-      throw new HttpError(422, `PDN-i ei saanud lugeda: ${(error as Error).message}`);
+      throw new HttpError(422, `PDN-i ei saanud lugeda: ${(error as Error).message}`, 'invalid_pdn');
     }
     reply.status(201);
     return { game: serializeGame(game, store, players) };
@@ -388,8 +456,35 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return toPdn(store.toRecord(game));
   });
 
+  /**
+   * Push-teavitused: äpp registreerib mängu jaoks oma Expo push-võtme. Teavitus
+   * tuleb, kui selle värvi kord kätte jõuab ja kui mäng lõpeb.
+   */
+  app.post<{ Params: { id: string } }>('/api/games/:id/push', async (req, reply) => {
+    if (!push) throw new HttpError(503, 'Push-teavitused pole serveris sisse lülitatud', 'unavailable');
+    const game = await getGame(req.params.id);
+    const body = parse(PushBody, req.body);
+    if (!isPushToken(body.token)) throw new HttpError(400, 'Vigane Expo push-võti', 'invalid_input');
+    if (!game.opponent && !body.color) throw new HttpError(400, 'Kahe inimese mängus anna värv (color)', 'invalid_input');
+    const color = body.color ?? game.humanColor;
+    if (!push.register(pushView(game), body.token, color, body.events)) {
+      throw new HttpError(429, 'Selle mängu teavituste limiit on täis', 'limit_reached');
+    }
+    reply.status(201);
+    return { registered: true, color };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/games/:id/push', async (req, reply) => {
+    if (!push) throw new HttpError(503, 'Push-teavitused pole serveris sisse lülitatud', 'unavailable');
+    const { token } = parse(PushDeleteBody, req.body);
+    push.unregister(req.params.id, token);
+    reply.status(204);
+    return null;
+  });
+
   app.delete<{ Params: { id: string } }>('/api/games/:id', async (req, reply) => {
-    if (!(await store.delete(req.params.id))) throw new HttpError(404, 'Mängu ei leitud');
+    if (!(await store.delete(req.params.id))) throw new HttpError(404, 'Mängu ei leitud', 'game_not_found');
+    push?.forget(req.params.id);
     reply.status(204);
     return null;
   });
@@ -406,8 +501,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
       }
       throw new StaleError(game);
     }
-    if (store.isOver(game)) throw new HttpError(409, 'Mäng on juba läbi');
-    if (!store.canHumanMove(game)) throw new HttpError(409, 'Praegu on AI kord');
+    if (store.isOver(game)) throw new HttpError(409, 'Mäng on juba läbi', 'game_over');
+    if (!store.canHumanMove(game)) throw new HttpError(409, 'Praegu on AI kord', 'ai_turn');
     const move = findMove(game.position, text);
     if (!move) throw new HttpError(422, `Käik "${text}" pole seaduslik või pole üheselt mõistetav`);
     store.play(game, move);
@@ -419,10 +514,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const game = await getGame(req.params.id);
     const { expectedPly } = parse(UndoBody, req.body ?? {});
     if (expectedPly !== undefined && expectedPly !== game.history.length) throw new StaleError(game);
-    if (game.aiThinking) throw new HttpError(409, 'AI mõtleb, oota hetk');
-    if (game.ending) throw new HttpError(409, 'Mäng on läbi');
+    if (game.aiThinking) throw new HttpError(409, 'AI mõtleb, oota hetk', 'ai_thinking');
+    if (game.ending) throw new HttpError(409, 'Mäng on läbi', 'game_over');
     const undone = store.undo(game);
-    if (undone === 0) throw new HttpError(409, 'Pole käiku, mida tagasi võtta');
+    if (undone === 0) throw new HttpError(409, 'Pole käiku, mida tagasi võtta', 'nothing_to_undo');
     return { game: serializeGame(game, store, players), undone };
   });
 
@@ -437,7 +532,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>('/api/games/:id/resign', async (req) => {
     const game = await getGame(req.params.id);
     const { color } = parse(ResignBody, req.body ?? {});
-    if (!store.resign(game, store.actor(game, color))) throw new HttpError(409, 'Mäng on juba läbi');
+    if (!store.resign(game, store.actor(game, color))) throw new HttpError(409, 'Mäng on juba läbi', 'game_over');
     return { game: serializeGame(game, store, players) };
   });
 
@@ -450,11 +545,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const { action, color } = parse(DrawBody, req.body ?? {});
     const actor = store.actor(game, color);
     if (action === 'decline') {
-      if (!store.declineDraw(game, actor)) throw new HttpError(409, 'Viigipakkumist pole');
+      if (!store.declineDraw(game, actor)) throw new HttpError(409, 'Viigipakkumist pole', 'no_draw_offer');
       return { status: 'declined', game: serializeGame(game, store, players) };
     }
     const status = store.offerDraw(game, actor);
-    if (status === 'over') throw new HttpError(409, 'Mäng on juba läbi');
+    if (status === 'over') throw new HttpError(409, 'Mäng on juba läbi', 'game_over');
     return { status, game: serializeGame(game, store, players) };
   });
 
@@ -481,13 +576,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
    */
   app.get<{ Params: { id: string } }>('/api/games/:id/events', async (req, reply) => {
     const game = await getGame(req.params.id);
-    if (streams.size >= MAX_SSE_STREAMS) throw new HttpError(503, 'Liiga palju otseühendusi, proovi hiljem uuesti');
+    if (streams.size >= MAX_SSE_STREAMS) throw new HttpError(503, 'Liiga palju otseühendusi, proovi hiljem uuesti', 'limit_reached');
     const send = (g: Game) => {
       const data = JSON.stringify({ game: serializeGame(g, store, players), aiMove: serializeAiMove(g.lastAiMove) });
       reply.raw.write(`event: game\nid: ${g.history.length}\ndata: ${data}\n\n`);
     };
     const unsubscribe = store.subscribe(game.id, send);
-    if (!unsubscribe) throw new HttpError(429, 'Liiga palju ühendusi selle mänguga');
+    if (!unsubscribe) throw new HttpError(429, 'Liiga palju ühendusi selle mänguga', 'limit_reached');
     reply.hijack();
     reply.raw.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
@@ -528,7 +623,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const puzzles = options.puzzles ?? new PuzzleLibrary();
   const getPuzzle = (id: string) => {
     const puzzle = puzzles.get(id);
-    if (!puzzle) throw new HttpError(404, 'Ülesannet ei leitud');
+    if (!puzzle) throw new HttpError(404, 'Ülesannet ei leitud', 'puzzle_not_found');
     return puzzle;
   };
 
@@ -547,7 +642,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>('/api/puzzles/:id/start', async (req, reply) => {
     const puzzle = getPuzzle(req.params.id);
     const { playerId } = parse(PuzzleStartBody, req.body ?? {});
-    if (playerId && !(await players.get(playerId))) throw new HttpError(404, 'Mängijat ei leitud');
+    if (playerId && !(await players.get(playerId))) throw new HttpError(404, 'Mängijat ei leitud', 'player_not_found');
     const game = store.create(puzzleGame(puzzle));
     reply.status(201);
     return { game: serializeGame(game, store, players) };

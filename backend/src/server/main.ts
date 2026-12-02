@@ -12,6 +12,10 @@
  *   RATE_LIMIT_PER_MIN    tavaliste päringute limiit IP kohta minutis, vaikimisi 300
  *   AI_RATE_LIMIT_PER_MIN AI-d käivitavate päringute limiit, vaikimisi 30
  *   TRUST_PROXY           pöördproksi: true (üks proksi), proksite arv või usaldatud IP-d
+ *   PUSH_NOTIFICATIONS    "false" lülitab iOS push-teavitused välja (vaikimisi sees)
+ *   EXPO_ACCESS_TOKEN     Expo push-teenuse võti, kui projektis on see nõutud
+ *   MDNS                  "false" lülitab serveri kuulutamise kohtvõrgus välja
+ *   MDNS_NAME             nimi, millena server võrgus paistab (vaikimisi Smart-checkers)
  *   ALLOW_OPEN            "true" lubab tootmises käivitada ilma API_TOKEN-ita
  */
 import { createClaudeOpponent, DEFAULT_CLAUDE_MODEL } from '../ai/claude.js';
@@ -19,7 +23,9 @@ import { createEngineOpponent } from '../ai/opponent.js';
 import { join } from 'node:path';
 import { PlayerStore } from '../players/store.js';
 import { GameStore as RecordStore } from '../record/store.js';
-import { buildApp } from './app.js';
+import { API_VERSION, buildApp, serverVersion } from './app.js';
+import { startDiscovery } from './discovery.js';
+import { PushNotifier, expoSender } from '../push/expo.js';
 import { DEFAULT_RATE_LIMIT, checkProductionAccess, parseTrustProxy } from './security.js';
 
 const env = process.env;
@@ -39,6 +45,7 @@ try {
 }
 
 const engine = createEngineOpponent();
+const pushOff = env.PUSH_NOTIFICATIONS === 'false';
 const dataDir = env.DATA_DIR || 'data';
 const app = buildApp({
   logger: true,
@@ -46,6 +53,15 @@ const app = buildApp({
   // Laiend pole .json, et mängude nimekiri seda mänguks ei peaks.
   players: new PlayerStore(join(dataDir, 'players.data')),
   trustProxy,
+  claudeAvailable: Boolean(env.ANTHROPIC_API_KEY),
+  ...(pushOff
+    ? {}
+    : {
+        push: new PushNotifier(
+          expoSender(env.EXPO_ACCESS_TOKEN ? { accessToken: env.EXPO_ACCESS_TOKEN } : {}),
+          (error) => console.warn('Push-teavitus ebaõnnestus:', (error as Error).message),
+        ),
+      }),
   security: {
     apiToken: env.API_TOKEN || undefined,
     boardToken: env.BOARD_TOKEN || undefined,
@@ -71,16 +87,36 @@ if (!env.API_TOKEN && !env.BOARD_TOKEN) {
 const port = Number(env.PORT ?? 3000);
 const host = env.HOST ?? '0.0.0.0';
 
+let stopDiscovery: (() => Promise<void>) | null = null;
+
 const shutdown = () => {
-  app
-    .close()
+  Promise.resolve(stopDiscovery?.())
+    .catch(() => {})
+    .then(() => app.close())
     .then(() => process.exit(0))
     .catch(() => process.exit(1));
 };
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
 
-app.listen({ port, host }).catch((error: unknown) => {
+app
+  .listen({ port, host })
+  .then(() => {
+    if (env.MDNS === 'false') return;
+    try {
+      stopDiscovery = startDiscovery({
+        port,
+        version: serverVersion(),
+        apiVersion: API_VERSION,
+        authRequired: Boolean(env.API_TOKEN || env.BOARD_TOKEN),
+        ...(env.MDNS_NAME ? { name: env.MDNS_NAME } : {}),
+      });
+      app.log.info('Server kuulutab end kohtvõrgus: _smartcheckers._tcp');
+    } catch (error) {
+      app.log.warn({ err: error }, 'Kohtvõrgus kuulutamine ebaõnnestus');
+    }
+  })
+  .catch((error: unknown) => {
   app.log.error(error);
   process.exit(1);
 });

@@ -125,7 +125,8 @@ export function registerSecurity(app: FastifyInstance, options: SecurityOptions 
   const { apiToken, boardToken } = options;
   const windows = new Map<string, { start: number; count: number }>();
 
-  const deny = (reply: FastifyReply, status: number, error: string) => reply.status(status).send({ error });
+  const deny = (reply: FastifyReply, status: number, error: string) =>
+    reply.status(status).send({ error, code: status === 429 ? 'rate_limited' : status === 403 ? 'forbidden' : 'unauthorized' });
 
   app.addHook('onRequest', async (req, reply) => {
     // --- päringulimiit ---

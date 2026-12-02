@@ -3,6 +3,7 @@
  * Swagger Editoris (editor.swagger.io) või impordi Postmani/Insomniasse.
  * Test kontrollib, et iga serveri tee on siin kirjas ja vastupidi.
  */
+import { ERROR_CODES } from './http.js';
 type Schema = Record<string, unknown>;
 
 const str = (description?: string, extra: Schema = {}): Schema => ({ type: 'string', ...(description ? { description } : {}), ...extra });
@@ -10,6 +11,7 @@ const int = (description?: string, extra: Schema = {}): Schema => ({ type: 'inte
 const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: 'object', properties, ...(required.length ? { required } : {}) });
 const ref = (name: string): Schema => ({ $ref: `#/components/schemas/${name}` });
 const color = str('Värv', { enum: ['white', 'black'] });
+
 const level = str('Raskusaste', { enum: ['beginner', 'medium', 'strong'] });
 
 const json = (schema: Schema) => ({ 'application/json': { schema } });
@@ -57,7 +59,15 @@ export function openApiDocument(): Record<string, unknown> {
     components: {
       securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
       schemas: {
-        Error: obj({ error: str('Veateade eesti keeles'), stale: { type: 'boolean' }, game: ref('Game') }, ['error']),
+        Error: obj(
+          {
+            error: str('Veateade eesti keeles (näita kasutajale)'),
+            code: str('Masinloetav veakood (otsusta selle järgi)', { enum: [...ERROR_CODES] }),
+            stale: { type: 'boolean' },
+            game: ref('Game'),
+          },
+          ['error', 'code'],
+        ),
         Piece: obj({ square: str('Ruut, näiteks c3'), color, king: { type: 'boolean' } }),
         MoveDetail: obj({
           move: str('Käik, näiteks c3-d4 või c3:e5:g7'),
@@ -147,6 +157,17 @@ export function openApiDocument(): Record<string, unknown> {
         }),
         delete: op({ summary: 'Kustuta mäng', tags: ['mängud'], parameters: GAME_ID, responses: { 204: { description: 'Kustutatud' }, ...errors(404) } }),
       },
+      '/api/games/{id}/push': {
+        post: op({
+          summary: 'Registreeri push-teavitused (Expo)',
+          description: 'Teavitus tuleb, kui selle värvi kord kätte jõuab (`turn`) ja kui mäng lõpeb (`end`). Registreering on mälus: tee see uuesti mängu ekraani avades.',
+          tags: ['teavitused'],
+          parameters: GAME_ID,
+          requestBody: body(obj({ token: str('ExponentPushToken[...]'), color, events: { type: 'array', items: str('', { enum: ['turn', 'end'] }) } }, ['token'])),
+          responses: { 201: ok('Registreeritud', obj({ registered: { type: 'boolean' }, color })), ...errors(400, 404, 429, 503) },
+        }),
+        delete: op({ summary: 'Lõpeta push-teavitused', tags: ['teavitused'], parameters: GAME_ID, requestBody: body(obj({ token: str() }, ['token'])), responses: { 204: { description: 'Eemaldatud' }, ...errors(400, 503) } }),
+      },
       '/api/games/{id}/pdn': { get: op({ summary: 'PDN eksport', tags: ['mängud'], parameters: GAME_ID, responses: { 200: { description: 'PDN-fail', content: { 'application/x-pdn': { schema: str() } } }, ...errors(404) } }) },
       '/api/games/{id}/moves': {
         post: op({
@@ -193,7 +214,7 @@ export function openApiDocument(): Record<string, unknown> {
       '/api/puzzles': { get: op({ summary: 'Ülesannete nimekiri', tags: ['ülesanded'], responses: { 200: ok('Ülesanded', obj({ puzzles: { type: 'array' } })) } }) },
       '/api/puzzles/{id}': { get: op({ summary: 'Ülesanne', tags: ['ülesanded'], parameters: [idParam()], responses: { 200: ok('Ülesanne', obj({ puzzle: { type: 'object' } })), ...errors(404) } }) },
       '/api/puzzles/{id}/start': { post: op({ summary: 'Alusta ülesannet', tags: ['ülesanded'], parameters: [idParam()], requestBody: body(obj({ playerId: str() }), false), responses: { 201: gameResponse, ...errors(404) } }) },
-      '/api/board/{boardId}': { get: op({ summary: 'Laua olek', tags: ['laud'], parameters: BOARD_ID, responses: { 200: ok('Laud', obj({ board: { type: 'object' }, display: ref('BoardDisplay') })), ...errors(400) } }) },
+      '/api/board/{boardId}': { get: op({ summary: 'Laua olek', tags: ['laud'], parameters: BOARD_ID, responses: { 200: ok('Laud', obj({ board: { type: 'object' }, display: ref('BoardDisplay') })), ...errors(400, 404) } }) },
       '/api/board/{boardId}/state': {
         post: op({
           summary: 'Laua põhipäring (~5 korda sekundis)',
@@ -204,7 +225,30 @@ export function openApiDocument(): Record<string, unknown> {
           responses: { 200: ok('Mida näidata', ref('BoardDisplay')), ...errors(400, 401, 429) },
         }),
       },
-      '/api/board/{boardId}/health': { get: op({ summary: 'Laua tervis ja andurid', tags: ['laud'], parameters: BOARD_ID, responses: { 200: ok('Tervis', obj({ health: { type: 'object' } })) } }) },
+      '/api/board/{boardId}/health': { get: op({ summary: 'Laua tervis ja andurid', tags: ['laud'], parameters: BOARD_ID, responses: { 200: ok('Tervis', obj({ health: { type: 'object' } })), ...errors(404) } }) },
+      '/api/boards': { get: op({ summary: 'Kõik serveriga ühendust võtnud lauad', tags: ['laud'], responses: { 200: ok('Lauad', obj({ boards: { type: 'array', items: { type: 'object' } } })) } }) },
+      '/api/info': {
+        get: op({
+          summary: 'Serveri info (kontrollib ka võtit)',
+          tags: ['süsteem'],
+          responses: {
+            200: ok(
+              'Info',
+              obj({
+                name: str(),
+                version: str(),
+                apiVersion: int('Suureneb ainult mitteühilduva muutuse korral'),
+                authRequired: { type: 'boolean' },
+                claudeAvailable: { type: 'boolean' },
+                pushAvailable: { type: 'boolean' },
+                features: { type: 'array', items: str() },
+                limits: { type: 'object' },
+              }),
+            ),
+            ...errors(401),
+          },
+        }),
+      },
       '/api/board/{boardId}/attach': { post: op({ summary: 'Seo laud mänguga', tags: ['laud'], parameters: BOARD_ID, requestBody: body(obj({ gameId: str() }, ['gameId'])), responses: { 200: ok('Laud'), ...errors(404) } }) },
       '/api/board/{boardId}/replay': { post: op({ summary: 'Mängi mäng laual läbi', tags: ['laud'], parameters: BOARD_ID, requestBody: body(obj({ gameId: str() }, ['gameId'])), responses: { 200: ok('Laud'), ...errors(404) } }) },
       '/api/board/{boardId}/puzzle': { post: op({ summary: 'Ülesanne laual', tags: ['laud'], parameters: BOARD_ID, requestBody: body(obj({ puzzleId: str() }, ['puzzleId'])), responses: { 201: ok('Laud'), ...errors(404) } }) },

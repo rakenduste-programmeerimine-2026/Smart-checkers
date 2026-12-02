@@ -111,9 +111,20 @@ describe('REST API', () => {
 describe('laudade arv ja lõppenud mäng', () => {
   it('lubab kuni 16 lauda', async () => {
     start();
-    for (let i = 0; i < 16; i++) expect((await app.inject({ method: 'GET', url: `/api/board/b${i}` })).statusCode).toBe(200);
-    expect((await app.inject({ method: 'GET', url: '/api/board/b16' })).statusCode).toBe(429);
+    const state = (id: string) => app.inject({ method: 'POST', url: `/api/board/${id}/state`, payload: { mask: 0 } });
+    // Tundmatu laud lugemisel: 404 ega võta lauapesa.
+    const unknown = await app.inject({ method: 'GET', url: '/api/board/trykiviga' });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json().code).toBe('board_not_found');
+    expect((await app.inject({ method: 'GET', url: '/api/board/trykiviga/health' })).statusCode).toBe(404);
+    for (let i = 0; i < 16; i++) expect((await state(`b${i}`)).statusCode).toBe(200);
+    const full = await state('b16');
+    expect(full.statusCode).toBe(429);
+    expect(full.json().code).toBe('limit_reached');
     expect((await app.inject({ method: 'GET', url: '/api/board/b0' })).statusCode).toBe(200);
+    const list = (await app.inject({ method: 'GET', url: '/api/boards' })).json().boards;
+    expect(list).toHaveLength(16);
+    expect(list[0]).toMatchObject({ id: 'b0', online: true });
   });
 
   it('lõppenud mängus käiku ei tehta', async () => {
