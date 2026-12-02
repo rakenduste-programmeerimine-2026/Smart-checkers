@@ -19,6 +19,14 @@ Esimene väljalase: mänguserver nutikale kabelauale (vene kabe).
 - Turvalisus: ligipääsuvõtmed, päringulimiidid, turvapäised.
 - OpenAPI kirjeldus (`/api/openapi.json`), Dockerfile ja docker-compose.
 
+### Turvalisus
+- Kõik sõltuvused uusimale versioonile (fastify 5.12, zod 4.6, vitest 5.1, @anthropic-ai/sdk 1.16, TypeScript 5.9). `npm audit`: 14 haavatavust → 0.
+- `TRUST_PROXY=true` usaldab ainult ühte proksit; enne sai võltsitud `X-Forwarded-For` päisega päringulimiidist mööda.
+- Tootmises ei käivitu server ilma `API_TOKEN`-ita (`ALLOW_OPEN=true` lubab teadlikult).
+- Päringulimiidi mälu on piiratud, SSE ühendusi on kogu serveris kuni 200.
+- AI põhjendus on piiratud pikkusega ja ilma juhtmärkideta.
+- CI: `npm audit`, minimaalsete õigustega token, Dependabot.
+
 ### Parandatud
 - `canUndo` arvestab nüüd ka ülesandeid ja reitingumänge (enne näitas äpp tagasivõtu nuppu, mis andis vea).
 - Tagasivõtt tühistab viigipakkumise.

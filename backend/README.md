@@ -48,15 +48,18 @@ Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kaust
 | `BOARD_TOKEN` | – | Laua ligipääsuvõti (vähemalt 16 märki) |
 | `RATE_LIMIT_PER_MIN` | `300` | Tavaliste päringute limiit IP kohta minutis |
 | `AI_RATE_LIMIT_PER_MIN` | `30` | AI-d käivitavate päringute limiit IP kohta minutis |
-| `TRUST_PROXY` | – | `true`, kui server on pöördproksi taga (siis loetakse IP päisest `X-Forwarded-For`) |
+| `TRUST_PROXY` | – | Pöördproksi taga: `true` (üks proksi), proksite arv (`2`) või usaldatud proksite IP-d (`10.0.0.1,192.168.0.0/16`). Siis loetakse kliendi IP päisest `X-Forwarded-For`, aga ainult nii mitu hüpet, kui proksiseid on. |
+| `ALLOW_OPEN` | – | `true` lubab tootmises (`NODE_ENV=production`) käivitada ilma `API_TOKEN`-ita, näiteks ainult kohtvõrgus |
 | `PORT` | `3000` | Serveri port |
 | `HOST` | `0.0.0.0` | Kuulatav aadress (laud ja telefon on samas võrgus) |
 
 ## Turvalisus
 
-- **Ligipääsuvõtmed.** Kui `API_TOKEN` on seatud, peab äpp saatma päise `Authorization: Bearer <API_TOKEN>`. Laud saadab `Authorization: Bearer <BOARD_TOKEN>` ja selle võtmega pääseb ainult laua olekupäringule (`POST /api/board/:boardId/state`), mitte mängude haldusele. Võtmeid võrreldakse konstantse ajaga. Ilma võtmeteta on server avatud ja hoiatab selle eest käivitumisel. `/health` on alati avalik.
-- **Päringulimiit** IP kaupa minutiaknaga: tavalised päringud 300, laua olekupäringud 900 ja AI-d käivitavad päringud (uus mäng, käik, `/api/ai/move`) 30 minutis. Üle limiidi tuleb vastus 429 koos päisega `Retry-After`.
-- **Claude API kulu.** Korraga käib kuni 4 Claude päringut, ülejäänud käigud teeb kohalik mootor.
+- **Ligipääsuvõtmed.** Kui `API_TOKEN` on seatud, peab äpp saatma päise `Authorization: Bearer <API_TOKEN>`. Laud saadab `Authorization: Bearer <BOARD_TOKEN>` ja selle võtmega pääseb ainult laua olekupäringule (`POST /api/board/:boardId/state`), mitte mängude haldusele. Võtmeid võrreldakse konstantse ajaga. Ilma võtmeteta on server avatud ja hoiatab selle eest käivitumisel. Tootmises (`NODE_ENV=production`, ka Dockeris) server ilma `API_TOKEN`-ita ei käivitu, kui pole seatud `ALLOW_OPEN=true`. `/health` ja `/api/openapi.json` on alati avalikud.
+- **Päringulimiit** IP kaupa minutiaknaga: tavalised päringud 300, laua olekupäringud 900 ja AI-d käivitavad päringud (uus mäng, käik, `/api/ai/move`) 30 minutis. Üle limiidi tuleb vastus 429 koos päisega `Retry-After`. `TRUST_PROXY=true` usaldab ainult ühte proksit, nii et `X-Forwarded-For` päisesse lisatud võltsitud aadressid limiidist mööda ei aita. Limiidi mälus on kuni 50 000 aadressi.
+- **Claude API kulu.** Korraga käib kuni 4 Claude päringut, ülejäänud käigud teeb kohalik mootor. AI põhjendus on kuni 280 märki ja ilma juhtmärkideta, enne kui see äppi või LCD-le jõuab.
+- **Otseuuendused.** Ühe mängu kohta kuni 20 ja kogu serveris kuni 200 SSE ühendust (üle selle 429 või 503).
+- **Sõltuvused.** CI käivitab `npm audit --audit-level=high` ja Dependabot pakub uuendusi iga nädal (npm) ja kuu (GitHub Actions, Docker).
 - **Sisendi piirid.** Keha on kuni 256 KB, PDN kuni 100 000 märki, käikude nimekiri kuni 500 käiku, laua id kuni 32 märki ja korraga on kuni 16 lauda. Kõik kehad kontrollitakse zod skeemiga.
 - **Failid.** Mängu id kontrollitakse enne failiteeks tegemist, nii et `../` ei pääse andmekaustast välja. Fail kirjutatakse ajutisse faili ja nimetatakse siis ümber.
 - **Vead.** Serveri vigade (500) üksikasju kliendile ei näidata, need lähevad logisse. Vastustel on päised `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy`, `Referrer-Policy` ja `Cache-Control: no-store`.
