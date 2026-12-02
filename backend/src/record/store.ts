@@ -1,7 +1,7 @@
 /**
  * Mängude salvestamine JSON-failidena kausta (üks fail mängu kohta).
  */
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GameResult } from '../game/types.js';
 import type { GameMeta, GameRecord } from './game.js';
@@ -12,6 +12,21 @@ export interface GameSummary {
   moveCount: number;
   result: GameResult;
   endedAt?: string;
+  /** Vastane (null = kaks inimest), kui salvestis selle teab. */
+  opponent?: 'engine' | 'claude' | null;
+  /** Edetabeli mängijad värvi järgi. */
+  players?: { white: string | null; black: string | null };
+}
+
+/** Kokkuvõte salvestisest (sama kuju nii kettal kui mälus olevale mängule). */
+export function summarize(record: GameRecord): GameSummary {
+  const summary: GameSummary = { id: record.id, meta: record.meta, moveCount: record.moves.length, result: record.result };
+  if (record.endedAt) summary.endedAt = record.endedAt;
+  if (record.settings) {
+    summary.opponent = record.settings.opponent;
+    if (record.settings.players) summary.players = record.settings.players;
+  }
+  return summary;
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -23,6 +38,9 @@ function checkId(id: string): string {
 }
 
 export class GameStore {
+  /** Kokkuvõtted faili muutmisaja järgi, et nimekiri ei loeks iga kord kõiki faile. */
+  private readonly summaries = new Map<string, { mtimeMs: number; summary: GameSummary | null }>();
+
   constructor(private readonly dir: string) {}
 
   private file(id: string): string {
@@ -38,6 +56,19 @@ export class GameStore {
     await rename(tmp, target);
   }
 
+  /** Kas kausta saab kirjutada (proovib ajutist faili). */
+  async writable(): Promise<boolean> {
+    try {
+      await mkdir(this.dir, { recursive: true });
+      const probe = join(this.dir, `.ready.${process.pid}.tmp`);
+      await writeFile(probe, 'ok');
+      await rm(probe, { force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async load(id: string): Promise<GameRecord | null> {
     try {
       return JSON.parse(await readFile(this.file(id), 'utf8')) as GameRecord;
@@ -49,9 +80,38 @@ export class GameStore {
 
   async delete(id: string): Promise<boolean> {
     const file = this.file(id);
-    const existed = (await this.load(id)) !== null;
+    // Ka rikutud faili saab kustutada.
+    const existed = await stat(file).then(
+      () => true,
+      () => false,
+    );
     await rm(file, { force: true });
+    this.summaries.delete(id);
     return existed;
+  }
+
+  /**
+   * Ühe faili kokkuvõte. Vigane või poolik fail jäetakse vahele (null), et üks
+   * rikutud fail ei murraks kogu nimekirja.
+   */
+  private async summaryOf(id: string): Promise<GameSummary | null> {
+    let mtimeMs: number;
+    try {
+      mtimeMs = (await stat(this.file(id))).mtimeMs;
+    } catch {
+      return null;
+    }
+    const cached = this.summaries.get(id);
+    if (cached && cached.mtimeMs === mtimeMs) return cached.summary;
+    let summary: GameSummary | null = null;
+    try {
+      const record = await this.load(id);
+      if (record && typeof record.meta?.startedAt === 'string' && Array.isArray(record.moves) && record.result) summary = summarize({ ...record, id });
+    } catch {
+      summary = null;
+    }
+    this.summaries.set(id, { mtimeMs, summary });
+    return summary;
   }
 
   /** Kõik mängud, uuemad eespool. */
@@ -64,16 +124,16 @@ export class GameStore {
       throw e;
     }
     const summaries: GameSummary[] = [];
+    const seen = new Set<string>();
     for (const name of names) {
       if (!name.endsWith('.json')) continue;
       const id = name.slice(0, -'.json'.length);
       if (!ID_RE.test(id)) continue;
-      const record = await this.load(id);
-      if (!record) continue;
-      const summary: GameSummary = { id, meta: record.meta, moveCount: record.moves.length, result: record.result };
-      if (record.endedAt) summary.endedAt = record.endedAt;
-      summaries.push(summary);
+      seen.add(id);
+      const summary = await this.summaryOf(id);
+      if (summary) summaries.push(summary);
     }
+    for (const id of this.summaries.keys()) if (!seen.has(id)) this.summaries.delete(id);
     return summaries.sort((a, b) => b.meta.startedAt.localeCompare(a.meta.startedAt));
   }
 }
