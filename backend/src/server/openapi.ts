@@ -110,6 +110,7 @@ export function openApiDocument(): Record<string, unknown> {
       },
     },
     paths: {
+      '/ready': { get: { summary: 'Valmisolek (salvestus töötab)', tags: ['süsteem'], responses: { 200: ok('Valmis', obj({ status: str(), storage: { type: 'boolean' } })), 503: { description: 'Salvestus ei tööta' } } } },
       '/health': { get: { summary: 'Serveri tervis', tags: ['süsteem'], responses: { 200: ok('Töötab', obj({ status: str(), uptimeSeconds: int() })) } } },
       '/api/openapi.json': { get: { summary: 'See dokument', tags: ['süsteem'], responses: { 200: ok('OpenAPI') } } },
       '/api/games': {
@@ -128,11 +129,22 @@ export function openApiDocument(): Record<string, unknown> {
           ),
           responses: { 201: gameResponse, ...errors(400, 404, 429) },
         }),
-        get: op({ summary: 'Mängude nimekiri', tags: ['mängud'], parameters: [{ name: 'limit', in: 'query', schema: int('', { minimum: 1, maximum: 200 }) }], responses: { 200: ok('Mängud', obj({ games: { type: 'array', items: { type: 'object' } } })) } }),
+        get: op({ summary: 'Mängude nimekiri', tags: ['mängud'], parameters: [
+            { name: 'limit', in: 'query', schema: int('', { minimum: 1, maximum: 200 }) },
+            { name: 'status', in: 'query', schema: str('Käimas või lõppenud', { enum: ['ongoing', 'finished'] }) },
+            { name: 'opponent', in: 'query', schema: str('Vastane', { enum: ['engine', 'claude', 'none'] }) },
+            { name: 'playerId', in: 'query', schema: str('Mängija id') },
+          ], responses: { 200: ok('Mängud', obj({ games: { type: 'array', items: { type: 'object' } } })) } }),
       },
       '/api/games/import': { post: op({ summary: 'PDN import', tags: ['mängud'], requestBody: body(obj({ pdn: str() }, ['pdn'])), responses: { 201: gameResponse, ...errors(400, 422) } }) },
       '/api/games/{id}': {
-        get: op({ summary: 'Mäng', tags: ['mängud'], parameters: GAME_ID, responses: { 200: gameResponse, ...errors(404) } }),
+        get: op({
+          summary: 'Mäng',
+          description: 'Vastusel on `ETag`. Päisega `If-None-Match` tuleb muutumatu mängu korral 304 ilma kehata.',
+          tags: ['mängud'],
+          parameters: [...GAME_ID, { name: 'If-None-Match', in: 'header', schema: str('Eelmise vastuse ETag') }],
+          responses: { 200: gameResponse, 304: { description: 'Muutusi pole' }, ...errors(404) },
+        }),
         delete: op({ summary: 'Kustuta mäng', tags: ['mängud'], parameters: GAME_ID, responses: { 204: { description: 'Kustutatud' }, ...errors(404) } }),
       },
       '/api/games/{id}/pdn': { get: op({ summary: 'PDN eksport', tags: ['mängud'], parameters: GAME_ID, responses: { 200: { description: 'PDN-fail', content: { 'application/x-pdn': { schema: str() } } }, ...errors(404) } }) },

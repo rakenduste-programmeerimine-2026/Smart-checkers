@@ -3,6 +3,7 @@
  *
  * Mängud hoitakse praegu mälus (GameStore). Laua lõpp-punktid on failis board/routes.ts.
  */
+import { createHash } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { applyMove, findMove, formatMove, initialPosition, legalMoves } from '../game/rules.js';
@@ -17,7 +18,7 @@ import { registerPlayerRoutes } from '../players/routes.js';
 import { PlayerStore } from '../players/store.js';
 import { PuzzleLibrary, puzzleGame, type PuzzleDef } from '../puzzles/library.js';
 import type { GameStore as RecordStore } from '../record/store.js';
-import { GameStore, type Game } from './games.js';
+import { GameStore, type Game, type GameFilter } from './games.js';
 import { HttpError, parse } from './http.js';
 import { openApiDocument } from './openapi.js';
 import { registerSecurity, type SecurityOptions } from './security.js';
@@ -74,7 +75,12 @@ const CreateGameBody = z.object({
     .optional(),
 });
 
-const ListQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+const ListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  status: z.enum(['ongoing', 'finished']).optional(),
+  opponent: z.enum(['engine', 'claude', 'none']).optional(),
+  playerId: z.string().min(1).max(64).optional(),
+});
 
 const ImportBody = z.object({ pdn: z.string().min(1).max(100_000) });
 
@@ -303,6 +309,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const startedAt = Date.now();
   app.get('/health', async () => ({ status: 'ok', uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000) }));
 
+  /** Valmisolek: kas mänge saab salvestada (konteineri ja koormusjaoturi jaoks). */
+  app.get('/ready', async (_req, reply) => {
+    const storage = await store.storageReady();
+    if (!storage) reply.status(503);
+    return { status: storage ? 'ready' : 'not-ready', storage };
+  });
+
   /** API kirjeldus (OpenAPI 3.1) äpi tegijatele. */
   const openapi = openApiDocument();
   app.get('/api/openapi.json', async () => openapi);
@@ -330,8 +343,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.get('/api/games', async (req) => {
-    const { limit } = parse(ListQuery, req.query);
-    return { games: await store.list(limit) };
+    const { limit, status, opponent, playerId } = parse(ListQuery, req.query);
+    const filter: GameFilter = {};
+    if (status) filter.status = status;
+    if (opponent) filter.opponent = opponent === 'none' ? null : opponent;
+    if (playerId) filter.playerId = playerId;
+    return { games: await store.list(limit, filter) };
   });
 
   /** Impordib PDN-faili (näiteks teisest kabeprogrammist) kahe inimese mänguks. */
@@ -347,7 +364,21 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return { game: serializeGame(game, store, players) };
   });
 
-  app.get<{ Params: { id: string } }>('/api/games/:id', async (req) => ({ game: serializeGame(await getGame(req.params.id), store, players) }));
+  /**
+   * Mängu olek. Vastusel on ETag: kui äpp saadab `If-None-Match` sama väärtusega,
+   * tuleb 304 ilma kehata (odav küsitlemine, kui SSE-d ei kasutata).
+   */
+  app.get<{ Params: { id: string } }>('/api/games/:id', async (req, reply) => {
+    const body = { game: serializeGame(await getGame(req.params.id), store, players) };
+    const etag = `"${createHash('sha1').update(JSON.stringify(body)).digest('base64url')}"`;
+    reply.header('etag', etag);
+    const match = req.headers['if-none-match'];
+    if (typeof match === 'string' && match.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
+      reply.status(304);
+      return null;
+    }
+    return body;
+  });
 
   app.get<{ Params: { id: string } }>('/api/games/:id/pdn', async (req, reply) => {
     const game = await getGame(req.params.id);

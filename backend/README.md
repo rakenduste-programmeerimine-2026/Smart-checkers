@@ -35,7 +35,7 @@ docker build -t smart-checkers .
 docker run -p 3000:3000 -v kabe-data:/data -e API_TOKEN=... -e BOARD_TOKEN=... smart-checkers
 ```
 
-Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kausta `/data` ning kontrollib ise oma tervist (`/health`). Võtmed pane faili `backend/.env`, mida gitti ei panda. CI ehitab konteineri igas PR-is ja kontrollib, et see käivitub.
+Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kausta `/data` ning kontrollib ise oma tervist (`/health`). `/ready` ütleb lisaks, kas mänge saab salvestada. Võtmed pane faili `backend/.env`, mida gitti ei panda. CI ehitab konteineri igas PR-is ja kontrollib, et see käivitub.
 
 ### Keskkonnamuutujad
 
@@ -55,7 +55,7 @@ Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kaust
 
 ## Turvalisus
 
-- **Ligipääsuvõtmed.** Kui `API_TOKEN` on seatud, peab äpp saatma päise `Authorization: Bearer <API_TOKEN>`. Laud saadab `Authorization: Bearer <BOARD_TOKEN>` ja selle võtmega pääseb ainult laua olekupäringule (`POST /api/board/:boardId/state`), mitte mängude haldusele. Võtmeid võrreldakse konstantse ajaga. Ilma võtmeteta on server avatud ja hoiatab selle eest käivitumisel. Tootmises (`NODE_ENV=production`, ka Dockeris) server ilma `API_TOKEN`-ita ei käivitu, kui pole seatud `ALLOW_OPEN=true`. `/health` ja `/api/openapi.json` on alati avalikud.
+- **Ligipääsuvõtmed.** Kui `API_TOKEN` on seatud, peab äpp saatma päise `Authorization: Bearer <API_TOKEN>`. Laud saadab `Authorization: Bearer <BOARD_TOKEN>` ja selle võtmega pääseb ainult laua olekupäringule (`POST /api/board/:boardId/state`), mitte mängude haldusele. Võtmeid võrreldakse konstantse ajaga. Ilma võtmeteta on server avatud ja hoiatab selle eest käivitumisel. Tootmises (`NODE_ENV=production`, ka Dockeris) server ilma `API_TOKEN`-ita ei käivitu, kui pole seatud `ALLOW_OPEN=true`. `/health`, `/ready` ja `/api/openapi.json` on alati avalikud.
 - **Päringulimiit** IP kaupa minutiaknaga: tavalised päringud 300, laua olekupäringud 900 ja AI-d käivitavad päringud (uus mäng, käik, `/api/ai/move`) 30 minutis. Üle limiidi tuleb vastus 429 koos päisega `Retry-After`. `TRUST_PROXY=true` usaldab ainult ühte proksit, nii et `X-Forwarded-For` päisesse lisatud võltsitud aadressid limiidist mööda ei aita. Limiidi mälus on kuni 50 000 aadressi.
 - **Claude API kulu.** Korraga käib kuni 4 Claude päringut, ülejäänud käigud teeb kohalik mootor. AI põhjendus on kuni 280 märki ja ilma juhtmärkideta, enne kui see äppi või LCD-le jõuab.
 - **Otseuuendused.** Ühe mängu kohta kuni 20 ja kogu serveris kuni 200 SSE ühendust (üle selle 429 või 503).
@@ -75,9 +75,10 @@ Kõik vastused on JSON-is. Vead tulevad kujul `{ "error": "..." }` ja koodiga 40
 | Meetod | Tee | Keha | Vastus |
 | --- | --- | --- | --- |
 | `GET` | `/health` | – | `{ status: "ok" }` |
+| `GET` | `/ready` | – | `{ status: "ready", storage: true }` või 503, kui andmekausta ei saa kirjutada |
 | `POST` | `/api/games` | `{ opponent?: "claude" \| "engine" \| "none", level?: "beginner" \| "medium" \| "strong", humanColor?: "white" \| "black", clockMinutes?: 0–180 }` | `{ game, aiMove }` (AI alustab, kui inimene on must) |
-| `GET` | `/api/games?limit=50` | – | `{ games: [{ id, meta, moveCount, result, endedAt? }] }` (uuemad eespool, ka kettal olevad) |
-| `GET` | `/api/games/:id` | – | `{ game }` (mälust või kettalt) |
+| `GET` | `/api/games?limit=50&status=ongoing&opponent=engine&playerId=...` | – | `{ games: [{ id, meta, moveCount, result, endedAt?, opponent?, players? }] }` (uuemad eespool, ka kettal olevad; kõik filtrid on valikulised) |
+| `GET` | `/api/games/:id` | – | `{ game }` (mälust või kettalt). Päis `ETag`; `If-None-Match` sama väärtusega annab 304 ilma kehata |
 | `GET` | `/api/games/:id/pdn` | – | PDN-fail (vene kabe, GameType 25) |
 | `POST` | `/api/games/import` | `{ pdn: "..." }` | `{ game }` (kahe inimese mänguks; `FEN`-päise korral algab mäng sellest seisust) |
 | `DELETE` | `/api/games/:id` | – | 204 |

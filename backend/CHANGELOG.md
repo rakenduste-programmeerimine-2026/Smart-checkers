@@ -19,6 +19,12 @@ Esimene väljalase: mänguserver nutikale kabelauale (vene kabe).
 - Turvalisus: ligipääsuvõtmed, päringulimiidid, turvapäised.
 - OpenAPI kirjeldus (`/api/openapi.json`), Dockerfile ja docker-compose.
 
+### Lisatud (hiljem)
+- Mängude nimekirja filtrid: `status`, `opponent`, `playerId`.
+- `GET /api/games/:id` ETag ja 304 vastus, et äpp saaks odavalt küsitleda.
+- `GET /ready`: valmisoleku kontroll (andmekaust on kirjutatav).
+- Mängude nimekiri jätab failide kokkuvõtted meelde (loeb faili uuesti ainult muutumisel).
+
 ### Turvalisus
 - Kõik sõltuvused uusimale versioonile (fastify 5.12, zod 4.6, vitest 5.1, @anthropic-ai/sdk 1.16, TypeScript 7.0). `npm audit`: 14 haavatavust → 0.
 - `TRUST_PROXY=true` usaldab ainult ühte proksit; enne sai võltsitud `X-Forwarded-For` päisega päringulimiidist mööda.
@@ -28,6 +34,8 @@ Esimene väljalase: mänguserver nutikale kabelauale (vene kabe).
 - CI: `npm audit`, minimaalsete õigustega token, Dependabot.
 
 ### Parandatud
+- Kella aeg ja ootel viigipakkumine säilivad serveri taaskäivitusel (enne arvutati kell tagasivõtu järel valesti).
+- Üks rikutud mängufail ei murra enam mängude nimekirja ja selle saab kustutada.
 - `canUndo` arvestab nüüd ka ülesandeid ja reitingumänge (enne näitas äpp tagasivõtu nuppu, mis andis vea).
 - Tagasivõtt tühistab viigipakkumise.
 - Lõppenud mängus (alistumine, viik) ei näidata enam seaduslikke käike.

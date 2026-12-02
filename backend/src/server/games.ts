@@ -14,7 +14,7 @@ import { reviewGame, type GameReview } from '../analysis/review.js';
 import type { Opponent, OpponentKind, OpponentMove } from '../ai/opponent.js';
 import type { GameRecord, PuzzleState } from '../record/game.js';
 import { gameFromPdn } from '../record/pdn.js';
-import type { GameStore as RecordStore, GameSummary } from '../record/store.js';
+import { summarize, type GameStore as RecordStore, type GameSummary } from '../record/store.js';
 
 export interface Game {
   id: string;
@@ -101,6 +101,15 @@ export interface GameStoreOptions {
 }
 
 export const DEFAULT_MAX_GAMES = 500;
+
+/** Mängude nimekirja filter. */
+export interface GameFilter {
+  status?: 'ongoing' | 'finished';
+  /** null = kahe inimese mängud. */
+  opponent?: 'engine' | 'claude' | null;
+  /** Mängud, kus see mängija osales. */
+  playerId?: string;
+}
 
 function newClock(ms: number | null | undefined): GameClock | null {
   if (!ms || ms <= 0) return null;
@@ -266,16 +275,21 @@ export class GameStore {
   }
 
   /** Mängude nimekiri (mälus ja kettal), uuemad eespool. */
-  async list(limit = 50): Promise<GameSummary[]> {
+  async list(limit = 50, filter: GameFilter = {}): Promise<GameSummary[]> {
     const byId = new Map<string, GameSummary>();
     for (const summary of (await this.records?.list()) ?? []) byId.set(summary.id, summary);
-    for (const game of this.games.values()) {
-      const record = this.toRecord(game);
-      const summary: GameSummary = { id: game.id, meta: record.meta, moveCount: game.history.length, result: record.result };
-      if (record.endedAt) summary.endedAt = record.endedAt;
-      byId.set(game.id, summary);
-    }
-    return [...byId.values()].sort((a, b) => b.meta.startedAt.localeCompare(a.meta.startedAt)).slice(0, limit);
+    for (const game of this.games.values()) byId.set(game.id, summarize(this.toRecord(game)));
+    const matches = (s: GameSummary): boolean => {
+      if (filter.status === 'ongoing' && s.result.status !== 'ongoing') return false;
+      if (filter.status === 'finished' && s.result.status === 'ongoing') return false;
+      if (filter.opponent !== undefined && (s.opponent ?? null) !== filter.opponent) return false;
+      if (filter.playerId && s.players?.white !== filter.playerId && s.players?.black !== filter.playerId) return false;
+      return true;
+    };
+    return [...byId.values()]
+      .filter(matches)
+      .sort((a, b) => b.meta.startedAt.localeCompare(a.meta.startedAt))
+      .slice(0, limit);
   }
 
   async delete(id: string): Promise<boolean> {
@@ -284,6 +298,11 @@ export class GameStore {
     await this.saving.get(id);
     const onDisk = this.records && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? await this.records.delete(id) : false;
     return inMemory || onDisk;
+  }
+
+  /** Kas salvestuskaust on kirjutatav (valmisoleku kontroll). Ilma kaustata alati true. */
+  async storageReady(): Promise<boolean> {
+    return this.records ? this.records.writable() : true;
   }
 
   /** Ootab, kuni kõik salvestused on kettal (testid ja sulgemine). */
