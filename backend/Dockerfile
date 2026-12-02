@@ -3,7 +3,7 @@
 #   docker run -p 3000:3000 -v kabe-data:/data -e API_TOKEN=... -e BOARD_TOKEN=... smart-checkers
 
 # --- ehitus ---
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -12,7 +12,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # --- käivitus ---
-FROM node:22-alpine
+FROM node:25-alpine
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
