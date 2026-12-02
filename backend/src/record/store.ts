@@ -38,8 +38,12 @@ function checkId(id: string): string {
 }
 
 export class GameStore {
-  /** Kokkuvõtted faili muutmisaja järgi, et nimekiri ei loeks iga kord kõiki faile. */
-  private readonly summaries = new Map<string, { mtimeMs: number; summary: GameSummary | null }>();
+  /**
+   * Kokkuvõtted faili versiooni järgi, et nimekiri ei loeks iga kord kõiki faile.
+   * Versioon = muutmisaeg, suurus ja inode, sest ainult muutmisaeg võib kiirel
+   * ülekirjutamisel jääda samaks.
+   */
+  private readonly summaries = new Map<string, { version: string; summary: GameSummary | null }>();
 
   constructor(private readonly dir: string) {}
 
@@ -95,14 +99,15 @@ export class GameStore {
    * rikutud fail ei murraks kogu nimekirja.
    */
   private async summaryOf(id: string): Promise<GameSummary | null> {
-    let mtimeMs: number;
+    let version: string;
     try {
-      mtimeMs = (await stat(this.file(id))).mtimeMs;
+      const info = await stat(this.file(id));
+      version = `${info.mtimeMs}:${info.size}:${info.ino}`;
     } catch {
       return null;
     }
     const cached = this.summaries.get(id);
-    if (cached && cached.mtimeMs === mtimeMs) return cached.summary;
+    if (cached && cached.version === version) return cached.summary;
     let summary: GameSummary | null = null;
     try {
       const record = await this.load(id);
@@ -110,7 +115,7 @@ export class GameStore {
     } catch {
       summary = null;
     }
-    this.summaries.set(id, { mtimeMs, summary });
+    this.summaries.set(id, { version, summary });
     return summary;
   }
 
