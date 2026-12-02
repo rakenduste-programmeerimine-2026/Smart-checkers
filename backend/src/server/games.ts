@@ -227,6 +227,19 @@ export class GameStore {
       game.clock[record.flagged] = 0;
       game.clock.runningSince = null;
     }
+    const saved = record.clock;
+    if (game.clock && saved && !record.flagged) {
+      const ms = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(0, v), game.clock!.initialMs) : null);
+      const white = ms(saved.white);
+      const black = ms(saved.black);
+      const since = saved.runningSince === null ? null : Date.parse(saved.runningSince);
+      if (white !== null && black !== null && (since === null || Number.isFinite(since))) {
+        game.clock.white = white;
+        game.clock.black = black;
+        game.clock.runningSince = since;
+      }
+    }
+    if (record.drawOffer === 'white' || record.drawOffer === 'black') game.drawOffer = record.drawOffer;
     if (record.ending) game.ending = record.ending;
     if (record.puzzle) game.puzzle = { ...record.puzzle };
     this.remember(game);
@@ -505,6 +518,11 @@ export class GameStore {
     if (game.ending) record.ending = game.ending;
     if (game.rated) record.rated = true;
     if (game.puzzle) record.puzzle = { ...game.puzzle };
+    if (game.drawOffer) record.drawOffer = game.drawOffer;
+    if (game.clock) {
+      const since = game.clock.runningSince;
+      record.clock = { white: game.clock.white, black: game.clock.black, runningSince: since === null ? null : new Date(since).toISOString() };
+    }
     const start = game.positions[0];
     if (start && positionKey(start) !== positionKey(initialPosition())) record.start = positionKey(start);
     return record;

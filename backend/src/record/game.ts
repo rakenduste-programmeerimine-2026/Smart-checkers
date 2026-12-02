@@ -53,6 +53,14 @@ export interface GameRecord {
   start?: string;
   /** Ülesande olek. */
   puzzle?: PuzzleState;
+  /**
+   * Kella täpne seis salvestamise hetkel (järelejäänud aeg ms ja millal käigul
+   * oleva poole kell käima läks). Ilma selleta arvutatakse kell käikude aegadest,
+   * mis tagasivõtu järel annab vale tulemuse.
+   */
+  clock?: { white: number; black: number; runningSince: string | null };
+  /** Ootel viigipakkumine. */
+  drawOffer?: 'white' | 'black';
 }
 
 export interface PuzzleState {
