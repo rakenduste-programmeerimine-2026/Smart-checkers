@@ -36,7 +36,7 @@ export interface AppOptions {
   /** Ligipääsuvõtmed ja päringulimiit. */
   security?: SecurityOptions;
   /** Kas usaldada X-Forwarded-For päist (server on pöördproksi taga). */
-  trustProxy?: boolean;
+  trustProxy?: boolean | number | string[];
   /** Mängijad ja edetabel (vaikimisi ainult mälus). */
   players?: PlayerStore;
   /** Kabeülesanded (vaikimisi sisseehitatud kogu). */
@@ -104,6 +104,8 @@ export const ANALYSIS_TIME_MS = 700;
 
 /** SSE ühenduse elushoidmise intervall. */
 export const SSE_HEARTBEAT_MS = 15_000;
+/** Otseuuenduste ühenduste ülempiir kogu serveris. */
+export const MAX_SSE_STREAMS = 200;
 
 const AiMoveBody = z.object({
   /** Käigud algseisust alates, näiteks ["c3-d4", "f6-e5"]. */
@@ -245,13 +247,19 @@ class StaleError extends HttpError {
   }
 }
 
+/** Proksite arv muudetakse funktsiooniks: usaldatakse ainult nii mitut lähimat hüpet. */
+function trustProxyOption(value: AppOptions['trustProxy']): boolean | string[] | ((addr: string, hop: number) => boolean) {
+  if (typeof value === 'number') return (_addr, hop) => hop < value;
+  return value ?? false;
+}
+
 export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: BODY_LIMIT,
     maxParamLength: 128,
     requestTimeout: 60_000,
-    trustProxy: options.trustProxy ?? false,
+    trustProxy: trustProxyOption(options.trustProxy),
   });
   registerSecurity(app, options.security);
   const players = options.players ?? new PlayerStore();
@@ -442,6 +450,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
    */
   app.get<{ Params: { id: string } }>('/api/games/:id/events', async (req, reply) => {
     const game = await getGame(req.params.id);
+    if (streams.size >= MAX_SSE_STREAMS) throw new HttpError(503, 'Liiga palju otseühendusi, proovi hiljem uuesti');
     const send = (g: Game) => {
       const data = JSON.stringify({ game: serializeGame(g, store, players), aiMove: serializeAiMove(g.lastAiMove) });
       reply.raw.write(`event: game\nid: ${g.history.length}\ndata: ${data}\n\n`);

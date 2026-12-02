@@ -23,6 +23,7 @@ const ERROR_TEXT: Record<number, string> = {
   409: 'Seis ei luba (mäng läbi, pole sinu kord, vananenud expectedPly)',
   422: 'Ebaseaduslik käik või vigane PDN',
   429: 'Liiga palju päringuid',
+  503: 'Server on hõivatud (liiga palju otseühendusi)',
 };
 
 const body = (schema: Schema, required = true) => ({ required, content: json(schema) });
@@ -166,7 +167,7 @@ export function openApiDocument(): Record<string, unknown> {
       },
       '/api/games/{id}/review': { get: op({ summary: 'Mänguülevaade (vead ja täpsus)', tags: ['analüüs'], parameters: GAME_ID, responses: { 200: ok('Ülevaade', obj({ review: obj({ moves: { type: 'array' }, summary: { type: 'object' }, keyMoments: { type: 'array', items: int() } }) })), ...errors(404) } }) },
       '/api/games/{id}/puzzles': { post: op({ summary: 'Ülesanded mängu vigadest', tags: ['ülesanded'], parameters: GAME_ID, responses: { 200: ok('Ülesanded', obj({ puzzles: { type: 'array' } })), ...errors(404) } }) },
-      '/api/games/{id}/events': { get: op({ summary: 'Otseuuendused (Server-Sent Events)', description: 'Sündmus `game` andmetega `{ game, aiMove }` iga muutuse korral; iga 15 s `: ping`.', tags: ['mängud'], parameters: GAME_ID, responses: { 200: { description: 'text/event-stream', content: { 'text/event-stream': { schema: str() } } }, ...errors(404, 429) } }) },
+      '/api/games/{id}/events': { get: op({ summary: 'Otseuuendused (Server-Sent Events)', description: 'Sündmus `game` andmetega `{ game, aiMove }` iga muutuse korral; iga 15 s `: ping`.', tags: ['mängud'], parameters: GAME_ID, responses: { 200: { description: 'text/event-stream', content: { 'text/event-stream': { schema: str() } } }, ...errors(404, 429, 503) } }) },
       '/api/ai/move': { post: op({ summary: 'Olekuta AI käik', tags: ['analüüs'], requestBody: body(obj({ moves: { type: 'array', items: str() }, opponent: str('', { enum: ['engine', 'claude'] }), level })), responses: { 200: ok('Käik', obj({ position: { type: 'object' }, aiMove: { oneOf: [ref('AiMove'), { type: 'null' }] } })), ...errors(400) } }) },
       '/api/players': {
         post: op({ summary: 'Uus mängija', tags: ['mängijad'], requestBody: body(obj({ name: str('1–24 märki') }, ['name'])), responses: { 201: ok('Mängija', obj({ player: ref('Player') })), ...errors(400, 409) } }),

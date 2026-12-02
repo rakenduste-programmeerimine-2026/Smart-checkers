@@ -11,7 +11,8 @@
  *   BOARD_TOKEN           laua ligipääsuvõti (vähemalt 16 märki)
  *   RATE_LIMIT_PER_MIN    tavaliste päringute limiit IP kohta minutis, vaikimisi 300
  *   AI_RATE_LIMIT_PER_MIN AI-d käivitavate päringute limiit, vaikimisi 30
- *   TRUST_PROXY           "true", kui server on pöördproksi taga
+ *   TRUST_PROXY           pöördproksi: true (üks proksi), proksite arv või usaldatud IP-d
+ *   ALLOW_OPEN            "true" lubab tootmises käivitada ilma API_TOKEN-ita
  */
 import { createClaudeOpponent, DEFAULT_CLAUDE_MODEL } from '../ai/claude.js';
 import { createEngineOpponent } from '../ai/opponent.js';
@@ -19,13 +20,23 @@ import { join } from 'node:path';
 import { PlayerStore } from '../players/store.js';
 import { GameStore as RecordStore } from '../record/store.js';
 import { buildApp } from './app.js';
-import { DEFAULT_RATE_LIMIT } from './security.js';
+import { DEFAULT_RATE_LIMIT, checkProductionAccess, parseTrustProxy } from './security.js';
 
 const env = process.env;
 const positiveInt = (value: string | undefined, fallback: number): number => {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : fallback;
 };
+
+let trustProxy: ReturnType<typeof parseTrustProxy>;
+try {
+  checkProductionAccess(env);
+  trustProxy = parseTrustProxy(env.TRUST_PROXY);
+} catch (error) {
+  // Seadistusviga: selge teade ilma pinujäljeta.
+  console.error(`Server ei käivitunud: ${(error as Error).message}`);
+  process.exit(1);
+}
 
 const engine = createEngineOpponent();
 const dataDir = env.DATA_DIR || 'data';
@@ -34,7 +45,7 @@ const app = buildApp({
   records: new RecordStore(dataDir),
   // Laiend pole .json, et mängude nimekiri seda mänguks ei peaks.
   players: new PlayerStore(join(dataDir, 'players.data')),
-  trustProxy: env.TRUST_PROXY === 'true',
+  trustProxy,
   security: {
     apiToken: env.API_TOKEN || undefined,
     boardToken: env.BOARD_TOKEN || undefined,

@@ -31,6 +31,36 @@ export interface RateLimitOptions {
 
 export const DEFAULT_RATE_LIMIT: RateLimitOptions = { windowMs: 60_000, max: 300, boardMax: 900, aiMax: 30 };
 
+/** Mitu IP-akent korraga meeles hoitakse (mälu piir ka paljude aadresside korral). */
+export const MAX_RATE_LIMIT_KEYS = 50_000;
+
+/**
+ * Loeb TRUST_PROXY väärtuse. "true" tähendab ühte proksit (mitte kõiki), muidu
+ * saaks igaüks `X-Forwarded-For` päisega oma IP-d valida ja päringulimiidist mööda minna.
+ * Number = mitu proksit ees, muu = komadega eraldatud usaldatud aadressid (CIDR lubatud).
+ */
+export function parseTrustProxy(value: string | undefined): false | number | string[] {
+  const v = value?.trim();
+  if (!v || v === 'false' || v === '0') return false;
+  if (v === 'true') return 1;
+  if (/^\d+$/.test(v)) return Math.min(Number(v), 10);
+  const list = v.split(',').map((x) => x.trim()).filter(Boolean);
+  if (list.length === 0 || list.some((x) => !/^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(x))) {
+    throw new Error('TRUST_PROXY peab olema true, proksite arv või IP-aadresside nimekiri');
+  }
+  return list;
+}
+
+/**
+ * Tootmises (NODE_ENV=production) ei käivitu server ilma API_TOKEN-ita, et avatud
+ * server kogemata internetti ei jääks. ALLOW_OPEN=true lubab seda teadlikult.
+ */
+export function checkProductionAccess(env: Record<string, string | undefined>): void {
+  if (env.NODE_ENV === 'production' && !env.API_TOKEN && env.ALLOW_OPEN !== 'true') {
+    throw new Error('Tootmises on API_TOKEN kohustuslik (või sea ALLOW_OPEN=true, kui server on ainult kohtvõrgus)');
+  }
+}
+
 /** Lühim lubatud võti, et nõrka võtit kogemata ei kasutataks. */
 export const MIN_TOKEN_LENGTH = 16;
 
@@ -109,6 +139,11 @@ export function registerSecurity(app: FastifyInstance, options: SecurityOptions 
       windows.set(key, window);
       if (windows.size > 10_000) {
         for (const [k, w] of windows) if (now - w.start >= limits.windowMs) windows.delete(k);
+        // Kui aknad on kõik veel kehtivad, eemalda vanimad (Map hoiab lisamise järjekorda).
+        for (const k of windows.keys()) {
+          if (windows.size <= MAX_RATE_LIMIT_KEYS) break;
+          if (k !== key) windows.delete(k);
+        }
       }
     }
     window.count++;
