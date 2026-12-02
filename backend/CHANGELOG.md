@@ -13,6 +13,7 @@ Mobiiliäpi (iOS ja Android) jaoks vajalik backend.
 - Push-teavitused Expo kaudu: `POST`/`DELETE /api/games/:id/push`, teated "Sinu kord" ja "Mäng läbi".
 - Serveri leidmine kohtvõrgus (Bonjour, `_smartcheckers._tcp`), töötab iOS-is ja Androidis (NSD).
 - Push-teated saadetakse kõrge prioriteediga, et Android neid energiasäästurežiimis ei viivitaks.
+- Push-registreerimisel valikulised `platform` (`ios`/`android`) ja Androidi teavituste kanal `channelId`; `GET /api/info` näitab `platforms`.
 
 ### Muudetud
 - Tundmatu laua lugemine (`GET /api/board/:id`, `/health`) annab 404 `board_not_found`, mitte ei loo uut lauda. Laud ise registreerub esimese `POST /state` päringuga.

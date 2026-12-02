@@ -118,6 +118,9 @@ const PushBody = z.object({
   token: z.string().min(1).max(256),
   color: z.enum(['white', 'black']).optional(),
   events: z.array(z.enum(['turn', 'end'])).min(1).max(2).optional(),
+  platform: z.enum(['ios', 'android']).optional(),
+  /** Androidi teavituste kanal, mille äpp on loonud. */
+  channelId: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/, 'Vigane kanali id').optional(),
 });
 const PushDeleteBody = z.object({ token: z.string().min(1).max(256) });
 
@@ -374,6 +377,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     authRequired: Boolean(security.apiToken || security.boardToken),
     claudeAvailable: options.claudeAvailable ?? false,
     pushAvailable: Boolean(options.push),
+    platforms: ['ios', 'android'],
     features: ['ai', 'clock', 'review', 'analysis', 'puzzles', 'players', 'boards', 'matches', 'sse', 'etag', 'push'].filter(
       (f) => f !== 'push' || Boolean(options.push),
     ),
@@ -468,11 +472,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!game.opponent && !body.color) throw new HttpError(400, 'Kahe inimese mängus anna värv (color)', 'invalid_input');
     if (store.isOver(game)) throw new HttpError(409, 'Mäng on juba läbi', 'game_over');
     const color = body.color ?? game.humanColor;
-    if (!push.register(pushView(game), body.token, color, body.events)) {
+    if (!push.register(pushView(game), body.token, color, body.events, { platform: body.platform, channelId: body.channelId })) {
       throw new HttpError(429, 'Selle mängu teavituste limiit on täis', 'limit_reached');
     }
     reply.status(201);
-    return { registered: true, color };
+    return { registered: true, color, platform: body.platform ?? null };
   });
 
   app.delete<{ Params: { id: string } }>('/api/games/:id/push', async (req, reply) => {

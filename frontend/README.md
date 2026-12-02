@@ -64,7 +64,7 @@ Server on mõlemale sama: API, veakoodid, SSE ja push töötavad ühtemoodi. Eri
 | `http://` kohtvõrgus | `NSAllowsLocalNetworking` | `usesCleartextTraffic` (`expo-build-properties`) |
 | Serveri leidmine (Bonjour) | `NSBonjourServices`, kasutaja lubab "Local Network" | Õigused `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`; `react-native-zeroconf` kasutab Androidi NSD-d |
 | Push-teavituste võti | Apple'i võti (EAS seab ise, vaja Apple Developer kontot) | Firebase: `google-services.json` äpi kausta ja FCM V1 teenusekonto võti EAS-i (`eas credentials`) |
-| Teavituste luba | küsitakse `requestPermissionsAsync()`-ga | Android 13+: sama, aga enne loo kanal (vt allpool) |
+| Teavituste luba | küsitakse `requestPermissionsAsync()`-ga | Android 13+: sama, aga enne loo kanal `game` ja saada see registreerimisel (`channelId`) |
 | Server emulaatorist | simulaator: `http://localhost:3000` | emulaator: `http://10.0.2.2:3000` (Bonjour emulaatoris ei tööta, sisesta käsitsi) |
 
 Pärisseadmega testides peab telefon olema serveriga samas WiFi-võrgus. Kui server jookseb Windowsis, luba tulemüüris port 3000 ja mDNS (UDP 5353) privaatvõrgus.
@@ -128,9 +128,9 @@ Kõik koodid on OpenAPI skeemis `Error.code`.
 
 ## Push-teavitused
 
-1. Androidis loo enne loa küsimist teavituste kanal: `Notifications.setNotificationChannelAsync('default', { name: 'Mäng', importance: Notifications.AndroidImportance.HIGH })`. Android 13+ näitab loa küsimist alles siis, kui kanal on olemas.
+1. Androidis loo enne loa küsimist teavituste kanal: `Notifications.setNotificationChannelAsync('game', { name: 'Mängu teated', importance: Notifications.AndroidImportance.HIGH })`. Android 13+ näitab loa küsimist alles siis, kui kanal on olemas.
 2. Küsi luba ja võta võti: `Notifications.getExpoPushTokenAsync({ projectId })` → `ExponentPushToken[...]` (`projectId` on EAS projekti id, `app.json` → `extra.eas.projectId`). Võti on sama kujuga nii iOS-is kui Androidis.
-3. Kui äpp läheb taustale ja mäng käib, registreeri: `POST /api/games/:id/push` kehaga `{ "token": "...", "color": "white" }`. Arvuti vastu võib `color` ära jätta (siis inimese värv). `events: ["end"]` saadab ainult mängu lõpu teate.
+3. Kui äpp läheb taustale ja mäng käib, registreeri: `POST /api/games/:id/push` kehaga `{ "token": "...", "color": "white" }`. Arvuti vastu võib `color` ära jätta (siis inimese värv). `events: ["end"]` saadab ainult mängu lõpu teate. Saada ka `platform` (`Platform.OS`, ehk `ios` või `android`) ja Androidis `channelId: "game"`, siis tulevad teated äpi enda kanalisse. Androidi näide: `{ "token": "...", "color": "white", "platform": "android", "channelId": "game" }`.
 4. Kui äpp tuleb esiplaanile, eemalda: `DELETE /api/games/:id/push` kehaga `{ "token": "..." }`.
 5. Teate `data` väljas on `gameId` ja `event` (`turn` või `end`): avamisel mine otse selle mängu ekraanile.
 

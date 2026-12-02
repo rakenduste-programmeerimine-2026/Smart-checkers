@@ -16,10 +16,20 @@ export interface PushMessage {
   sound: 'default';
   /** Androidil kohe kohale (muidu võib Doze režiim teadet viivitada). */
   priority: 'high';
+  /** Androidi teavituste kanal; puudumisel kasutab Expo vaikekanalit. */
+  channelId?: string;
   data: { gameId: string; event: PushEvent };
 }
 
 export type PushEvent = 'turn' | 'end';
+
+export type PushPlatform = 'ios' | 'android';
+
+export interface PushOptions {
+  platform?: PushPlatform;
+  /** Androidi kanali id, mille äpp on loonud (`setNotificationChannelAsync`). */
+  channelId?: string;
+}
 
 /** Saadab sõnumid; tagastab võtmed, mis pole enam kehtivad (äpp kustutatud). */
 export type PushSender = (messages: PushMessage[]) => Promise<string[]>;
@@ -39,12 +49,15 @@ interface Registration {
   /** Viimane poolkäik, mille kohta "sinu kord" juba saadeti. */
   notifiedPly: number;
   ended: boolean;
+  platform?: PushPlatform;
+  channelId?: string;
 }
 
 export const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 export const MAX_TOKENS_PER_GAME = 5;
 export const MAX_REGISTRATIONS = 2000;
 const TOKEN_RE = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$/;
+export const CHANNEL_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export const isPushToken = (token: string): boolean => TOKEN_RE.test(token);
 
@@ -54,6 +67,10 @@ function endText(result: GameResult, color: Color): string {
   if (result.status === 'draw') return 'Mäng lõppes viigiga.';
   if (result.status === 'win') return result.winner === color ? 'Sina võitsid!' : 'Sa kaotasid.';
   return 'Mäng lõppes.';
+}
+
+function withChannel(reg: Registration, message: PushMessage): PushMessage {
+  return reg.channelId ? { ...message, channelId: reg.channelId } : message;
 }
 
 /** Expo push API saatja (fetch). Vigane vastus logitakse, mängu see ei sega. */
@@ -94,8 +111,9 @@ export class PushNotifier {
   ) {}
 
   /** Registreerib võtme. Tagastab false, kui võti on vigane või limiit täis. */
-  register(game: PushGameView, token: string, color: Color, events: PushEvent[] = ['turn', 'end']): boolean {
+  register(game: PushGameView, token: string, color: Color, events: PushEvent[] = ['turn', 'end'], options: PushOptions = {}): boolean {
     if (!isPushToken(token)) return false;
+    if (options.channelId !== undefined && !CHANNEL_RE.test(options.channelId)) return false;
     let tokens = this.games.get(game.id);
     const existing = tokens?.get(token);
     if (!existing) {
@@ -106,7 +124,15 @@ export class PushNotifier {
       }
       this.count++;
     }
-    tokens!.set(token, { color, events: [...new Set(events)], notifiedPly: game.ply, ended: game.result.status !== 'ongoing' });
+    tokens!.set(token, {
+      color,
+      events: [...new Set(events)],
+      notifiedPly: game.ply,
+      ended: game.result.status !== 'ongoing',
+      platform: options.platform,
+      // Kanal on ainult Androidi mõiste; iOS-i võtmele seda ei saadeta.
+      channelId: options.platform === 'ios' ? undefined : options.channelId,
+    });
     return true;
   }
 
@@ -126,6 +152,13 @@ export class PushNotifier {
     this.games.delete(gameId);
   }
 
+  /** Mängu registreeringud platvormi kaupa (testideks ja diagnostikaks). */
+  platforms(gameId: string): Record<PushPlatform | 'unknown', number> {
+    const counts = { ios: 0, android: 0, unknown: 0 };
+    for (const reg of this.games.get(gameId)?.values() ?? []) counts[reg.platform ?? 'unknown']++;
+    return counts;
+  }
+
   registrations(gameId: string): number {
     return this.games.get(gameId)?.size ?? 0;
   }
@@ -140,7 +173,7 @@ export class PushNotifier {
         if (reg.ended) continue;
         reg.ended = true;
         if (reg.events.includes('end')) {
-          messages.push({ to: token, title: 'Mäng läbi', body: endText(game.result, reg.color), sound: 'default', priority: 'high', data: { gameId: game.id, event: 'end' } });
+          messages.push(withChannel(reg, { to: token, title: 'Mäng läbi', body: endText(game.result, reg.color), sound: 'default', priority: 'high', data: { gameId: game.id, event: 'end' } }));
         }
         continue;
       }
@@ -151,14 +184,14 @@ export class PushNotifier {
       reg.notifiedPly = game.ply;
       if (!reg.events.includes('turn')) continue;
       const opponent = game.opponentName?.(reg.color === 'white' ? 'black' : 'white') ?? 'Vastane';
-      messages.push({
+      messages.push(withChannel(reg, {
         to: token,
         title: 'Sinu kord',
         body: `${opponent} käis. Sina mängid: ${COLOR_NAME[reg.color]}.`,
         sound: 'default',
         priority: 'high',
         data: { gameId: game.id, event: 'turn' },
-      });
+      }));
     }
     // Lõppenud mängu registreeringud pole enam vaja (mälu ei kasva).
     if (game.result.status !== 'ongoing') this.forget(game.id);

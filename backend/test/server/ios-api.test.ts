@@ -124,6 +124,7 @@ describe('GET /api/info', () => {
       authRequired: true,
       claudeAvailable: true,
       pushAvailable: false,
+      platforms: ['ios', 'android'],
       limits: { requestsPerMinute: 300, aiRequestsPerMinute: 30, streamsPerGame: 20, streamsTotal: 200 },
     });
     expect(res.json().features).not.toContain('push');
@@ -147,7 +148,7 @@ describe('push-teavitused API kaudu', () => {
     expect((await post(`/api/games/${game.id}/push`, { token: 'vale', color: 'black' })).json().code).toBe('invalid_input');
     const reg = await post(`/api/games/${game.id}/push`, { token: TOKEN, color: 'black' });
     expect(reg.statusCode).toBe(201);
-    expect(reg.json()).toEqual({ registered: true, color: 'black' });
+    expect(reg.json()).toEqual({ registered: true, color: 'black', platform: null });
 
     await post(`/api/games/${game.id}/moves`, { move: 'c3-d4' });
     await flush();
@@ -183,6 +184,51 @@ describe('push-teavitused API kaudu', () => {
     expect((await app.inject({ method: 'DELETE', url: `/api/games/${game.id}` })).statusCode).toBe(204);
     expect(push.registrations(game.id)).toBe(0);
     expect((await post('/api/games/puudub/push', { token: TOKEN })).statusCode).toBe(404);
+  });
+
+  it('Android: teated tulevad äpi loodud kanalisse, iOS-ile kanalit ei saadeta', async () => {
+    const { sent, push } = withPush();
+    const game = (await post('/api/games', { opponent: 'none' })).json().game;
+    const ANDROID = 'ExponentPushToken[android-device-1]';
+    const IOS = 'ExponentPushToken[ios-device-0001]';
+    const bad = await post(`/api/games/${game.id}/push`, { token: ANDROID, color: 'black', platform: 'android', channelId: 'vale kanal!' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().code).toBe('invalid_input');
+    expect((await post(`/api/games/${game.id}/push`, { token: ANDROID, color: 'black', platform: 'windows' })).statusCode).toBe(400);
+
+    const reg = await post(`/api/games/${game.id}/push`, { token: ANDROID, color: 'black', platform: 'android', channelId: 'game' });
+    expect(reg.statusCode).toBe(201);
+    expect(reg.json()).toEqual({ registered: true, color: 'black', platform: 'android' });
+    // iOS-il kanaleid pole: server jätab selle välja, isegi kui äpp saadab.
+    await post(`/api/games/${game.id}/push`, { token: IOS, color: 'black', platform: 'ios', channelId: 'game' });
+    expect(push.platforms(game.id)).toEqual({ ios: 1, android: 1, unknown: 0 });
+
+    await post(`/api/games/${game.id}/moves`, { move: 'c3-d4' });
+    await flush();
+    expect(sent).toHaveLength(2);
+    const byToken = Object.fromEntries(sent.map((m) => [m.to, m]));
+    expect(byToken[ANDROID]).toMatchObject({ title: 'Sinu kord', channelId: 'game', priority: 'high' });
+    expect(byToken[IOS]).not.toHaveProperty('channelId');
+
+    await post(`/api/games/${game.id}/resign`, { color: 'white' });
+    await flush();
+    expect(sent.slice(2).map((m) => [m.to, m.title, m.channelId])).toEqual(
+      expect.arrayContaining([
+        [ANDROID, 'Mäng läbi', 'game'],
+        [IOS, 'Mäng läbi', undefined],
+      ]),
+    );
+  });
+
+  it('ilma platvormita registreering töötab nagu enne (vaikekanal)', async () => {
+    const { sent, push } = withPush();
+    const game = (await post('/api/games', { opponent: 'none' })).json().game;
+    await post(`/api/games/${game.id}/push`, { token: TOKEN, color: 'black' });
+    expect(push.platforms(game.id)).toEqual({ ios: 0, android: 0, unknown: 1 });
+    await post(`/api/games/${game.id}/moves`, { move: 'c3-d4' });
+    await flush();
+    expect(sent[0]).not.toHaveProperty('channelId');
+    expect(push.platforms('puudub')).toEqual({ ios: 0, android: 0, unknown: 0 });
   });
 });
 
@@ -233,6 +279,14 @@ describe('PushNotifier', () => {
     expect(sent[2]!.body).toBe('Mäng lõppes viigiga.');
     // Android: kõrge prioriteet, et Doze režiim teadet ei viivitaks.
     expect(sent.every((m) => m.priority === 'high' && m.sound === 'default')).toBe(true);
+  });
+
+  it('lükkab vigase kanali tagasi ka otse kutsudes', () => {
+    const n = new PushNotifier(async () => []);
+    expect(n.register(view(0, 'white'), TOKEN, 'black', ['turn'], { platform: 'android', channelId: '' })).toBe(false);
+    expect(n.register(view(0, 'white'), TOKEN, 'black', ['turn'], { platform: 'android', channelId: 'x'.repeat(65) })).toBe(false);
+    expect(n.register(view(0, 'white'), TOKEN, 'black', ['turn'], { platform: 'android', channelId: 'kabe.game-1_A' })).toBe(true);
+    expect(n.registrations('g1')).toBe(1);
   });
 
   it('saatmise viga ei murra mängu', async () => {
