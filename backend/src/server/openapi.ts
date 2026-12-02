@@ -164,7 +164,7 @@ export function openApiDocument(): Record<string, unknown> {
           tags: ['teavitused'],
           parameters: GAME_ID,
           requestBody: body(obj({ token: str('ExponentPushToken[...]'), color, events: { type: 'array', items: str('', { enum: ['turn', 'end'] }) } }, ['token'])),
-          responses: { 201: ok('Registreeritud', obj({ registered: { type: 'boolean' }, color })), ...errors(400, 404, 429, 503) },
+          responses: { 201: ok('Registreeritud', obj({ registered: { type: 'boolean' }, color })), ...errors(400, 404, 409, 429, 503) },
         }),
         delete: op({ summary: 'Lõpeta push-teavitused', tags: ['teavitused'], parameters: GAME_ID, requestBody: body(obj({ token: str() }, ['token'])), responses: { 204: { description: 'Eemaldatud' }, ...errors(400, 503) } }),
       },

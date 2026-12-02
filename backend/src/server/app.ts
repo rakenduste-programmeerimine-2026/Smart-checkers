@@ -466,6 +466,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const body = parse(PushBody, req.body);
     if (!isPushToken(body.token)) throw new HttpError(400, 'Vigane Expo push-võti', 'invalid_input');
     if (!game.opponent && !body.color) throw new HttpError(400, 'Kahe inimese mängus anna värv (color)', 'invalid_input');
+    if (store.isOver(game)) throw new HttpError(409, 'Mäng on juba läbi', 'game_over');
     const color = body.color ?? game.humanColor;
     if (!push.register(pushView(game), body.token, color, body.events)) {
       throw new HttpError(429, 'Selle mängu teavituste limiit on täis', 'limit_reached');

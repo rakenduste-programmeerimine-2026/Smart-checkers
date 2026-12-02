@@ -156,6 +156,8 @@ export class PushNotifier {
         data: { gameId: game.id, event: 'turn' },
       });
     }
+    // Lõppenud mängu registreeringud pole enam vaja (mälu ei kasva).
+    if (game.result.status !== 'ongoing') this.forget(game.id);
     if (messages.length === 0) return;
     this.send(messages)
       .then((invalid) => {

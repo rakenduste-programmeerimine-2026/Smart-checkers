@@ -164,6 +164,8 @@ describe('push-teavitused API kaudu', () => {
     await flush();
     expect(sent).toHaveLength(2);
     expect(sent[1]).toMatchObject({ title: 'Mäng läbi', body: 'Sina võitsid!', data: { event: 'end' } });
+    // Lõppenud mängule ei saa registreerida.
+    expect((await post(`/api/games/${game.id}/push`, { token: TOKEN, color: 'black' })).json().code).toBe('game_over');
   });
 
   it('arvuti vastu vaikimisi inimese värv; kustutamine lõpetab teavitused', async () => {
@@ -227,6 +229,7 @@ describe('PushNotifier', () => {
     n.changed(view(2, 'white', 'draw'));
     await flush();
     expect(sent.map((m) => m.title)).toEqual(['Sinu kord', 'Sinu kord', 'Mäng läbi']);
+    expect(n.registrations('g1')).toBe(0);
     expect(sent[2]!.body).toBe('Mäng lõppes viigiga.');
   });
 
