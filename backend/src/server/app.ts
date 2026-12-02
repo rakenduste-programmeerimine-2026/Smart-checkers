@@ -289,7 +289,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: BODY_LIMIT,
-    maxParamLength: 128,
+    routerOptions: { maxParamLength: 128 },
     requestTimeout: 60_000,
     trustProxy: trustProxyOption(options.trustProxy),
   });
