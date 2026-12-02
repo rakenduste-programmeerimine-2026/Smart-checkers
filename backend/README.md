@@ -1,6 +1,6 @@
 # Smart-checkers
 
-Nutika kabelaua mänguserver. Laud (Arduino UNO R4 WiFi, 32 reed-lülitit, LED-riba, LCD) ja iOS äpp (Expo) räägivad selle serveriga, mis hoiab kabe reegleid, AI vastast ning API-t äpile ja lauale.
+Nutika kabelaua mänguserver. Laud (Arduino UNO R4 WiFi, 32 reed-lülitit, LED-riba, LCD) ja mobiiliäpp (Expo, iOS ja Android) räägivad selle serveriga, mis hoiab kabe reegleid, AI vastast ning API-t äpile ja lauale.
 
 ## Mis siin praegu on
 
@@ -52,7 +52,7 @@ Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kaust
 | `ALLOW_OPEN` | – | `true` lubab tootmises (`NODE_ENV=production`) käivitada ilma `API_TOKEN`-ita, näiteks ainult kohtvõrgus |
 | `PORT` | `3000` | Serveri port |
 | `HOST` | `0.0.0.0` | Kuulatav aadress (laud ja telefon on samas võrgus) |
-| `PUSH_NOTIFICATIONS` | sees | `false` lülitab iOS push-teavitused välja |
+| `PUSH_NOTIFICATIONS` | sees | `false` lülitab push-teavitused välja |
 | `EXPO_ACCESS_TOKEN` | – | Expo push-teenuse võti, kui Expo projektis on "enhanced security" sees |
 | `MDNS` | sees | `false` lülitab serveri kuulutamise kohtvõrgus (Bonjour) välja |
 | `MDNS_NAME` | `Smart-checkers` | Nimi, millena server äpis paistab |
@@ -123,7 +123,7 @@ Kõik vastused on JSON-is. Vead tulevad kujul `{ "error": "...", "code": "..." }
 - **Viigipakkumine.** Arvuti vastu vastab AI kohe: nõustub, kui seis pole tema jaoks selgelt parem. Kahe inimese mängus jääb pakkumine (`drawOffer`) ootele, kuni teine pool nõustub (`offer`) või keeldub (`decline`), ja kaob järgmise käiguga.
 - **Mänguülevaade.** `GET /api/games/:id/review` hindab iga käiku: `best`, `good`, `inaccuracy`, `mistake`, `blunder` või `forced` (ainus käik), koos parema käigu (`best`) ja kaotusega sentinuppudes (`loss`). `summary` annab mõlemale poolele täpsuse (0–100) ja vigade arvu, `keyMoments` kuni 3 suurima veaga käiku. Tulemus jäetakse meelde, kuni mäng muutub. Laual menüüst "Kordus" näitab LCD vea juures "Viga! e3-f4" ja parem käik süttib helesinisena.
 - **Push-teavitused.** Äpp saadab `POST /api/games/:id/push` oma Expo push-võtmega (`ExponentPushToken[...]`, saad `expo-notifications` paketist) ja värviga. Server teatab "Sinu kord", kui selle värvi kord kätte jõuab (vastane käis laual, teises telefonis või arvuti käis), ja "Mäng läbi" tulemusega. `events: ["end"]` saadab ainult lõpu teate. Mõistlik on registreerida, kui äpp läheb taustale, ja `DELETE`-ga eemaldada, kui see tuleb esiplaanile (siis näitab SSE muutused niikuinii). Registreering on mälus: serveri taaskäivituse järel registreeri uuesti. Seadme, mis on äpi kustutanud, eemaldab server ise. Kuni 5 seadet mängu kohta. Välja lülitamine: `PUSH_NOTIFICATIONS=false`.
-- **Serveri leidmine.** Server kuulutab end kohtvõrgus Bonjouriga: teenus `_smartcheckers._tcp`, TXT väljad `version`, `api`, `auth` (1 = võti vajalik) ja `path`. iOS-is leiab selle `NWBrowser` või Expos näiteks `react-native-zeroconf`. Äpi `Info.plist` vajab `NSBonjourServices` (`_smartcheckers._tcp`) ja `NSLocalNetworkUsageDescription`. Nime saab muuta `MDNS_NAME`-ga, välja lülitada `MDNS=false`. Dockeris töötab see ainult `network_mode: host` korral.
+- **Serveri leidmine.** Server kuulutab end kohtvõrgus Bonjouriga: teenus `_smartcheckers._tcp`, TXT väljad `version`, `api`, `auth` (1 = võti vajalik) ja `path`. Expos leiab selle `react-native-zeroconf` (iOS-is Bonjour, Androidis NSD). iOS-i `Info.plist` vajab `NSBonjourServices` (`_smartcheckers._tcp`) ja `NSLocalNetworkUsageDescription`, Android õigusi `ACCESS_WIFI_STATE` ja `CHANGE_WIFI_MULTICAST_STATE`. Nime saab muuta `MDNS_NAME`-ga, välja lülitada `MDNS=false`. Dockeris töötab see ainult `network_mode: host` korral.
 - **Versioonid.** `GET /api/info` annab `apiVersion` (praegu 1). See suureneb ainult siis, kui API muutub mitteühilduvalt, nii et äpp saab vana serveri korral teate näidata.
 - **Analüüs.** `score` on valge vaatenurgast (100 = üks lihtnupp), `summary` on lühike eestikeelne tekst ("Väike eelis valgel") ja `bestMoves` parimad käigud koos ruutudega. Analüüs ja vihje kuuluvad AI päringulimiidi alla.
 

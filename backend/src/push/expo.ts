@@ -1,5 +1,6 @@
 /**
- * Push-teavitused iOS äpile Expo push-teenuse kaudu.
+ * Push-teavitused äpile (iOS ja Android) Expo push-teenuse kaudu. Expo saadab
+ * iOS-ile APNs-i ja Androidile FCM-i kaudu; serveri jaoks on need ühesugused.
  *
  * Äpp registreerib mängu jaoks oma Expo push-võtme (`ExponentPushToken[...]`) ja
  * värvi. Server saadab teavituse, kui selle värvi kord kätte jõuab (näiteks
@@ -13,6 +14,8 @@ export interface PushMessage {
   title: string;
   body: string;
   sound: 'default';
+  /** Androidil kohe kohale (muidu võib Doze režiim teadet viivitada). */
+  priority: 'high';
   data: { gameId: string; event: PushEvent };
 }
 
@@ -137,7 +140,7 @@ export class PushNotifier {
         if (reg.ended) continue;
         reg.ended = true;
         if (reg.events.includes('end')) {
-          messages.push({ to: token, title: 'Mäng läbi', body: endText(game.result, reg.color), sound: 'default', data: { gameId: game.id, event: 'end' } });
+          messages.push({ to: token, title: 'Mäng läbi', body: endText(game.result, reg.color), sound: 'default', priority: 'high', data: { gameId: game.id, event: 'end' } });
         }
         continue;
       }
@@ -153,6 +156,7 @@ export class PushNotifier {
         title: 'Sinu kord',
         body: `${opponent} käis. Sina mängid: ${COLOR_NAME[reg.color]}.`,
         sound: 'default',
+        priority: 'high',
         data: { gameId: game.id, event: 'turn' },
       });
     }

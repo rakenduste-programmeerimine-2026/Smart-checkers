@@ -21,7 +21,7 @@ describe('Bonjour kuulutamine', () => {
 });
 
 describe('Expo push saatja', () => {
-  const msg = (to: string): PushMessage => ({ to, title: 't', body: 'b', sound: 'default', data: { gameId: 'g', event: 'turn' } });
+  const msg = (to: string): PushMessage => ({ to, title: 't', body: 'b', sound: 'default', priority: 'high', data: { gameId: 'g', event: 'turn' } });
 
   it('saadab partiidena, lisab võtme ja tagastab kehtetud seadmed', async () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];

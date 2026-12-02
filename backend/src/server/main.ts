@@ -12,7 +12,7 @@
  *   RATE_LIMIT_PER_MIN    tavaliste päringute limiit IP kohta minutis, vaikimisi 300
  *   AI_RATE_LIMIT_PER_MIN AI-d käivitavate päringute limiit, vaikimisi 30
  *   TRUST_PROXY           pöördproksi: true (üks proksi), proksite arv või usaldatud IP-d
- *   PUSH_NOTIFICATIONS    "false" lülitab iOS push-teavitused välja (vaikimisi sees)
+ *   PUSH_NOTIFICATIONS    "false" lülitab push-teavitused välja (vaikimisi sees)
  *   EXPO_ACCESS_TOKEN     Expo push-teenuse võti, kui projektis on see nõutud
  *   MDNS                  "false" lülitab serveri kuulutamise kohtvõrgus välja
  *   MDNS_NAME             nimi, millena server võrgus paistab (vaikimisi Smart-checkers)

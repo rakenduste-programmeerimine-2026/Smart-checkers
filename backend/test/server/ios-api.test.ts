@@ -231,6 +231,8 @@ describe('PushNotifier', () => {
     expect(sent.map((m) => m.title)).toEqual(['Sinu kord', 'Sinu kord', 'Mäng läbi']);
     expect(n.registrations('g1')).toBe(0);
     expect(sent[2]!.body).toBe('Mäng lõppes viigiga.');
+    // Android: kõrge prioriteet, et Doze režiim teadet ei viivitaks.
+    expect(sent.every((m) => m.priority === 'high' && m.sound === 'default')).toBe(true);
   });
 
   it('saatmise viga ei murra mängu', async () => {

@@ -4,14 +4,15 @@ Vorming: [Keep a Changelog](https://keepachangelog.com/et/1.1.0/), versioonid [S
 
 ## [0.2.0] – ootel
 
-iOS äpi jaoks vajalik backend.
+Mobiiliäpi (iOS ja Android) jaoks vajalik backend.
 
 ### Lisatud
 - Veakoodid: iga vea vastuses on lisaks tekstile masinloetav `code` (näiteks `game_over`, `stale`, `illegal_move`, `rate_limited`).
 - `GET /api/info`: serveri versioon, `apiVersion`, kas võti on vajalik, Claude ja push-teavituste olemasolu, võimalused ja limiidid. Nõuab võtit, nii et äpp kontrollib sellega võtit.
 - `GET /api/boards`: kõik serveriga ühendust võtnud lauad.
 - Push-teavitused Expo kaudu: `POST`/`DELETE /api/games/:id/push`, teated "Sinu kord" ja "Mäng läbi".
-- Serveri leidmine kohtvõrgus (Bonjour, `_smartcheckers._tcp`).
+- Serveri leidmine kohtvõrgus (Bonjour, `_smartcheckers._tcp`), töötab iOS-is ja Androidis (NSD).
+- Push-teated saadetakse kõrge prioriteediga, et Android neid energiasäästurežiimis ei viivitaks.
 
 ### Muudetud
 - Tundmatu laua lugemine (`GET /api/board/:id`, `/health`) annab 404 `board_not_found`, mitte ei loo uut lauda. Laud ise registreerub esimese `POST /state` päringuga.

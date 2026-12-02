@@ -1,5 +1,5 @@
 /**
- * Serveri kuulutamine kohtvõrgus (Bonjour/mDNS), et iOS äpp leiaks serveri ise
+ * Serveri kuulutamine kohtvõrgus (Bonjour/mDNS), et äpp (iOS ja Android) leiaks serveri ise
  * ilma IP-aadressi sisestamata. Teenuse tüüp: `_smartcheckers._tcp`.
  * Äpi Info.plist vajab `NSBonjourServices` = `_smartcheckers._tcp` ja
  * `NSLocalNetworkUsageDescription`.

@@ -1,6 +1,6 @@
-# Frontend (iOS äpp)
+# Frontend (mobiiliäpp: iOS ja Android)
 
-Siia tuleb iOS äpp (Expo, React Native, TypeScript), mis juhib nutikat kabelauda ja suhtleb mänguserveriga ([`../backend`](../backend)). Server on valmis: see juhend ütleb, mida äpp peab tegema ja millist API-d iga ekraan kasutab.
+Siia tuleb mobiiliäpp (Expo, React Native, TypeScript), mis töötab nii iOS-is kui Androidis. Äpp juhib nutikat kabelauda ja suhtleb mänguserveriga ([`../backend`](../backend)). Server on valmis: see juhend ütleb, mida äpp peab tegema ja millist API-d iga ekraan kasutab.
 
 ## Kuidas alustada
 
@@ -8,7 +8,7 @@ Siia tuleb iOS äpp (Expo, React Native, TypeScript), mis juhib nutikat kabelaud
 2. **Server enda masinas.** Kaustas `../backend`: `npm ci`, siis `npm run dev` (port 3000). Arenduses töötab server ilma võtmeta. Võtme proovimiseks sea `API_TOKEN` (vähemalt 16 märki) ja saada see päises `Authorization: Bearer <võti>`.
 3. **Expo projekt.** Käivita allolevad käsud selles kaustas (`frontend/`).
 4. **Ekraanid.** Tee need järjekorras, mis on all osas [Soovitatud järjekord](#soovitatud-järjekord). Esimesed kolm ekraani (seaded, uus mäng, mängulaud) annavad juba töötava mängu.
-5. **Tehnoloogia.** Expo (React Native, TypeScript). Bonjour (serveri automaatne leidmine) vajab development buildi (`npx expo run:ios`), Expo Go-ga see ei tööta. Alguses sisesta serveri aadress käsitsi.
+5. **Tehnoloogia.** Expo (React Native, TypeScript). Sama kood töötab iOS-is ja Androidis; platvormide erinevused on osas [iOS ja Android](#ios-ja-android). Bonjour (serveri automaatne leidmine) vajab development buildi (`npx expo run:ios` või `npx expo run:android`), Expo Go-ga see ei tööta. Alguses sisesta serveri aadress käsitsi.
 
 Kui API-s on midagi puudu või ebaselge, tee issue või küsi backendi tegijalt.
 
@@ -16,7 +16,7 @@ Kui API-s on midagi puudu või ebaselge, tee issue või küsi backendi tegijalt.
 
 ```bash
 npx create-expo-app@latest . --template blank-typescript
-npx expo install expo-secure-store expo-notifications react-native-sse
+npx expo install expo-secure-store expo-notifications react-native-sse expo-build-properties
 # serveri leidmiseks kohtvõrgus (vajab development buildi, mitte Expo Go'd):
 npm install react-native-zeroconf
 ```
@@ -27,23 +27,47 @@ API tüübid saab genereerida otse serveri kirjeldusest:
 npx openapi-typescript http://<server>:3000/api/openapi.json -o api/schema.d.ts
 ```
 
-`app.json` (iOS):
+`app.json`:
 
 ```json
 {
   "expo": {
     "ios": {
+      "bundleIdentifier": "ee.smartcheckers.app",
       "infoPlist": {
         "NSBonjourServices": ["_smartcheckers._tcp"],
         "NSLocalNetworkUsageDescription": "Äpp otsib kohtvõrgust kabelaua serverit.",
         "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
       }
-    }
+    },
+    "android": {
+      "package": "ee.smartcheckers.app",
+      "googleServicesFile": "./google-services.json",
+      "permissions": ["ACCESS_WIFI_STATE", "CHANGE_WIFI_MULTICAST_STATE", "POST_NOTIFICATIONS"]
+    },
+    "plugins": [
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]
+    ]
   }
 }
 ```
 
-`NSAllowsLocalNetworking` lubab kohtvõrgus `http://` ühendust. Kui server on internetis, kasuta HTTPS-i.
+`NSAllowsLocalNetworking` (iOS) ja `usesCleartextTraffic` (Android) lubavad kohtvõrgus `http://` ühendust. Kui server on internetis, kasuta HTTPS-i. Paketi nime (`ee.smartcheckers.app`) võid muuta, aga hoia see mõlemal platvormil sama.
+
+## iOS ja Android
+
+Server on mõlemale sama: API, veakoodid, SSE ja push töötavad ühtemoodi. Erinevused on ainult äpi seadistuses.
+
+| Teema | iOS | Android |
+| --- | --- | --- |
+| Development build | `npx expo run:ios` (Mac + Xcode) | `npx expo run:android` (Android Studio) või `eas build -p android --profile development` |
+| `http://` kohtvõrgus | `NSAllowsLocalNetworking` | `usesCleartextTraffic` (`expo-build-properties`) |
+| Serveri leidmine (Bonjour) | `NSBonjourServices`, kasutaja lubab "Local Network" | Õigused `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`; `react-native-zeroconf` kasutab Androidi NSD-d |
+| Push-teavituste võti | Apple'i võti (EAS seab ise, vaja Apple Developer kontot) | Firebase: `google-services.json` äpi kausta ja FCM V1 teenusekonto võti EAS-i (`eas credentials`) |
+| Teavituste luba | küsitakse `requestPermissionsAsync()`-ga | Android 13+: sama, aga enne loo kanal (vt allpool) |
+| Server emulaatorist | simulaator: `http://localhost:3000` | emulaator: `http://10.0.2.2:3000` (Bonjour emulaatoris ei tööta, sisesta käsitsi) |
+
+Pärisseadmega testides peab telefon olema serveriga samas WiFi-võrgus. Kui server jookseb Windowsis, luba tulemüüris port 3000 ja mDNS (UDP 5353) privaatvõrgus.
 
 ## Ühendus serveriga
 
@@ -104,12 +128,13 @@ Kõik koodid on OpenAPI skeemis `Error.code`.
 
 ## Push-teavitused
 
-1. Küsi luba ja võta võti: `Notifications.getExpoPushTokenAsync()` → `ExponentPushToken[...]`.
-2. Kui äpp läheb taustale ja mäng käib, registreeri: `POST /api/games/:id/push` kehaga `{ "token": "...", "color": "white" }`. Arvuti vastu võib `color` ära jätta (siis inimese värv). `events: ["end"]` saadab ainult mängu lõpu teate.
-3. Kui äpp tuleb esiplaanile, eemalda: `DELETE /api/games/:id/push` kehaga `{ "token": "..." }`.
-4. Teate `data` väljas on `gameId` ja `event` (`turn` või `end`): avamisel mine otse selle mängu ekraanile.
+1. Androidis loo enne loa küsimist teavituste kanal: `Notifications.setNotificationChannelAsync('default', { name: 'Mäng', importance: Notifications.AndroidImportance.HIGH })`. Android 13+ näitab loa küsimist alles siis, kui kanal on olemas.
+2. Küsi luba ja võta võti: `Notifications.getExpoPushTokenAsync({ projectId })` → `ExponentPushToken[...]` (`projectId` on EAS projekti id, `app.json` → `extra.eas.projectId`). Võti on sama kujuga nii iOS-is kui Androidis.
+3. Kui äpp läheb taustale ja mäng käib, registreeri: `POST /api/games/:id/push` kehaga `{ "token": "...", "color": "white" }`. Arvuti vastu võib `color` ära jätta (siis inimese värv). `events: ["end"]` saadab ainult mängu lõpu teate.
+4. Kui äpp tuleb esiplaanile, eemalda: `DELETE /api/games/:id/push` kehaga `{ "token": "..." }`.
+5. Teate `data` väljas on `gameId` ja `event` (`turn` või `end`): avamisel mine otse selle mängu ekraanile.
 
-Registreering on serveri mälus: pärast serveri taaskäivitust registreeri uuesti (näiteks iga kord, kui äpp taustale läheb). Kui `pushAvailable` on `false`, ära teavitusi paku.
+Registreering on serveri mälus: pärast serveri taaskäivitust registreeri uuesti (näiteks iga kord, kui äpp taustale läheb). Kui `pushAvailable` on `false`, ära teavitusi paku. Server saadab teated kõrge prioriteediga, nii et Androidi energiasäästurežiim neid ei viivita. Kui Androidis teateid ei tule, on enamasti puudu FCM võti EAS-is (Expo vastab siis veaga `InvalidCredentials`).
 
 ## Füüsiline laud
 
