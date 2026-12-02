@@ -43,7 +43,7 @@ export interface AppOptions {
   puzzles?: PuzzleLibrary;
 }
 
-const PuzzleStartBody = z.object({ playerId: z.string().min(1).max(64).optional() }).default({});
+const PuzzleStartBody = z.object({ playerId: z.string().min(1).max(64).optional() }).prefault({});
 
 export function serializePuzzle(p: PuzzleDef) {
   return {
@@ -85,14 +85,14 @@ const ImportBody = z.object({ pdn: z.string().min(1).max(100_000) });
  */
 const MoveBody = z.object({ move: z.string().min(4).max(64), expectedPly: z.number().int().min(0).optional() });
 
-const UndoBody = z.object({ expectedPly: z.number().int().min(0).optional() }).default({});
+const UndoBody = z.object({ expectedPly: z.number().int().min(0).optional() }).prefault({});
 
 const ColorSchema = z.enum(['white', 'black']);
 
 /** Kahe inimese mängus võib öelda, kes alistub või viiki pakub; vaikimisi käigul olev pool. */
-const ResignBody = z.object({ color: ColorSchema.optional() }).default({});
+const ResignBody = z.object({ color: ColorSchema.optional() }).prefault({});
 
-const DrawBody = z.object({ action: z.enum(['offer', 'decline']).default('offer'), color: ColorSchema.optional() }).default({});
+const DrawBody = z.object({ action: z.enum(['offer', 'decline']).default('offer'), color: ColorSchema.optional() }).prefault({});
 
 const AnalysisQuery = z.object({
   level: Level.default('medium'),

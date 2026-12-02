@@ -2,11 +2,11 @@
   "name": "smart-checkers-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Nutika kabelaua mänguserver: kabe reeglid, AI ja API iOS äpile ning Arduino lauale",
+  "description": "Nutika kabelaua m\u00e4nguserver: kabe reeglid, AI ja API iOS \u00e4pile ning Arduino lauale",
   "type": "module",
   "main": "dist/index.js",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "tsx watch src/server/main.ts",
@@ -18,15 +18,15 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
-    "@vitest/coverage-v8": "^2.1.8",
-    "tsx": "^4.19.2",
-    "typescript": "^5.6.3",
-    "vitest": "^2.1.8"
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.8.0",
-    "fastify": "^5.1.0",
-    "zod": "^3.25.76"
+    "@anthropic-ai/sdk": "^1.16.0",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
   }
 }
