@@ -1,38 +1,117 @@
 # Frontend (iOS äpp)
 
-Siia tuleb iOS äpp (Expo, React Native, TypeScript), mis juhib nutikat kabelauda ja suhtleb mänguserveriga ([`../backend`](../backend)).
-
-## Serveriga ühendamine
-
-- API täielik kirjeldus: `GET /api/openapi.json` (OpenAPI 3.1). Ava [Swagger Editoris](https://editor.swagger.io) või genereeri sellest TypeScripti tüübid.
-- Iga päring saadab päise `Authorization: Bearer <API_TOKEN>`. Hoia võtit Expo SecureStore'is, mitte koodis. `/health`, `/ready` ja `/api/openapi.json` töötavad ilma võtmeta.
-- Vead tulevad kujul `{ "error": "..." }`. 401 = vale võti, 409 = seis on muutunud (vastuses on uus `game`), 422 = ebaseaduslik käik, 429 = oota päise `Retry-After` sekundite võrra.
-
-## Ekraanid ja API
-
-| Ekraan | API |
-| --- | --- |
-| Seaded: serveri aadress ja võti | `GET /health`, `GET /ready` |
-| Uus mäng: vastane, tase, värv, kell, mängijad | `POST /api/games` |
-| Mängulaud | `GET /api/games/:id`, `POST /api/games/:id/moves` (koos `expectedPly`), `/undo`, `/hint`, `/resign`, `/draw` |
-| Otseuuendused | `GET /api/games/:id/events` (SSE) või küsitlemine `If-None-Match` päisega (304 = muutust pole) |
-| Mängu ülevaade ja analüüs | `GET /api/games/:id/review`, `GET /api/games/:id/analysis` |
-| Mängude ajalugu | `GET /api/games?status=&opponent=&playerId=`, PDN: `GET /api/games/:id/pdn` |
-| Mängijad ja edetabel | `/api/players` |
-| Ülesanded | `GET /api/puzzles`, `POST /api/puzzles/:id/start`, `POST /api/games/:id/puzzles` |
-| Füüsiline laud | `/api/board/:boardId`, `/api/board/:boardId/health`, `POST /api/matches` |
-
-## Mängulaua reeglid äpis
-
-- Laua joonistamiseks on vastuses `pieces`, lubatud käigud `legalMoves`, viimane käik `lastMove`.
-- Saada käiguga alati `expectedPly` (eelmise vastuse `ply`), siis ei tehta korduspäringul käiku kaks korda.
-- Tagasivõtu nuppu näita ainult siis, kui `canUndo` on `true`. Viigipakkumine on väljas `drawOffer`, AI mõtlemine `aiThinking`, kell `clock`, tulemus `result`.
-- Hoia ühe mängu kohta lahti ainult üks SSE ühendus ja sulge see ekraanilt lahkudes.
+Siia tuleb iOS äpp (Expo, React Native, TypeScript), mis juhib nutikat kabelauda ja suhtleb mänguserveriga ([`../backend`](../backend)). Server on valmis: see juhend ütleb, mida äpp peab tegema ja millist API-d iga ekraan kasutab.
 
 ## Alustamine
 
 ```bash
 npx create-expo-app@latest . --template blank-typescript
+npx expo install expo-secure-store expo-notifications react-native-sse
+# serveri leidmiseks kohtvõrgus (vajab development buildi, mitte Expo Go'd):
+npm install react-native-zeroconf
 ```
 
-Soovitatud järjekord: seaded → uus mäng → mängulaud. Need kolm annavad töötava mängu, ülejäänud ekraanid tulevad nende peale.
+API tüübid saab genereerida otse serveri kirjeldusest:
+
+```bash
+npx openapi-typescript http://<server>:3000/api/openapi.json -o api/schema.d.ts
+```
+
+`app.json` (iOS):
+
+```json
+{
+  "expo": {
+    "ios": {
+      "infoPlist": {
+        "NSBonjourServices": ["_smartcheckers._tcp"],
+        "NSLocalNetworkUsageDescription": "Äpp otsib kohtvõrgust kabelaua serverit.",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
+    }
+  }
+}
+```
+
+`NSAllowsLocalNetworking` lubab kohtvõrgus `http://` ühendust. Kui server on internetis, kasuta HTTPS-i.
+
+## Ühendus serveriga
+
+1. **Serveri leidmine.** Server kuulutab end kohtvõrgus teenusena `_smartcheckers._tcp` (Bonjour). TXT väljad: `version`, `api` (API versioon), `auth` (`1` = võti vajalik). Näita leitud serverite nimekirja; käsitsi aadressi sisestamine jäägu varuvariandiks.
+2. **Võti.** Iga päring saadab päise `Authorization: Bearer <API_TOKEN>`. Hoia võtit `expo-secure-store`-is, mitte koodis. Ilma võtmeta töötavad ainult `/health`, `/ready` ja `/api/openapi.json`.
+3. **Kontroll.** Seadete ekraan kutsub `GET /api/info`:
+   - 200: võti on õige. Vastuses on `version`, `apiVersion`, `claudeAvailable` (kas Claude vastane on saadaval), `pushAvailable`, `features` ja `limits`.
+   - 401 (`code: "unauthorized"`): vale võti.
+   - Kui `apiVersion` on suurem kui see, mida äpp tunneb, näita "Uuenda äppi".
+4. **Valmisolek.** `GET /ready` annab 503, kui server ei saa mänge salvestada: näita hoiatust.
+
+## Vead
+
+Iga viga on kujul `{ "error": "eestikeelne tekst", "code": "masinloetav_kood" }`. Näita kasutajale `error`-it, aga otsusta `code` järgi:
+
+| `code` | Mida äpp teeb |
+| --- | --- |
+| `stale` | Seis muutus (näiteks käidi laual). Võta vastusest `game` ja joonista laud uuesti. |
+| `illegal_move` | Ebaseaduslik käik: jäta nupp algsele kohale. |
+| `game_over`, `ai_turn`, `ai_thinking` | Keela nupud, oota SSE uuendust. |
+| `nothing_to_undo`, `no_draw_offer` | Peida vastav nupp. |
+| `name_taken` | Palu teist nime. |
+| `rate_limited` | Oota päise `Retry-After` sekundite võrra, siis proovi uuesti. |
+| `unauthorized` | Vii kasutaja seadete ekraanile. |
+| `game_not_found`, `board_not_found` | Mäng kustutati või laud pole ühendunud. |
+| `unavailable`, `internal` | "Server ei vasta, proovi hiljem." |
+
+Kõik koodid on OpenAPI skeemis `Error.code`.
+
+## Ekraanid ja API
+
+| Ekraan | API |
+| --- | --- |
+| Seaded: server ja võti | Bonjour `_smartcheckers._tcp`, `GET /api/info`, `GET /ready` |
+| Uus mäng: vastane, tase, värv, kell, mängijad | `POST /api/games` |
+| Mängulaud | `GET /api/games/:id`, `POST .../moves`, `.../undo`, `.../hint`, `.../resign`, `.../draw` |
+| Otseuuendused | `GET /api/games/:id/events` (SSE) |
+| Teavitused | `POST` / `DELETE /api/games/:id/push` |
+| Mängu ülevaade ja analüüs | `GET /api/games/:id/review`, `GET /api/games/:id/analysis` |
+| Mängude ajalugu | `GET /api/games?status=&opponent=&playerId=`, PDN: `GET /api/games/:id/pdn` |
+| Mängijad ja edetabel | `GET/POST /api/players`, `GET/PATCH/DELETE /api/players/:id` |
+| Ülesanded | `GET /api/puzzles`, `POST /api/puzzles/:id/start`, `POST /api/games/:id/puzzles` |
+| Füüsilised lauad | `GET /api/boards`, `GET /api/board/:id`, `POST /api/board/:id/attach`, `GET /api/board/:id/health`, `POST /api/matches` |
+
+## Mängulaud
+
+- Laua joonistamiseks on vastuses `pieces`, lubatud käigud `legalMoves` (tühi, kui mäng on läbi), viimane käik `lastMove` (tõsta esile).
+- Saada käiguga alati `expectedPly` (eelmise vastuse `ply`). Kui võrk katkeb ja äpp saadab sama käigu uuesti, ei tehta seda kaks korda (`duplicate: true`).
+- Tagasivõtu nuppu näita ainult siis, kui `canUndo` on `true`.
+- `drawOffer` näitab ootel viigipakkumist, `aiThinking` AI mõtlemist, `clock` kella (ms) ja `result` tulemust koos põhjusega (`reason`).
+- AI käigu järel on vastuses `aiMove.reason`: lühike eestikeelne põhjendus (kuni 280 märki).
+
+## Otseuuendused ja küsitlemine
+
+- Ava mängu ekraanil üks SSE ühendus: `GET /api/games/:id/events` koos `Authorization` päisega (`react-native-sse` lubab päist saata). Sündmus `game` sisaldab sama `{ game, aiMove }` kuju mis tavaline päring.
+- Sulge ühendus ekraanilt lahkudes. Katkemisel ühenda uuesti mõne sekundi pausiga (server soovitab `retry: 3000`). Piirid: 20 ühendust mängu kohta, 200 kogu serveris.
+- Kui SSE-d ei kasuta, küsitle `GET /api/games/:id` päisega `If-None-Match: <eelmine ETag>`. Vastus 304 tähendab, et midagi pole muutunud.
+
+## Push-teavitused
+
+1. Küsi luba ja võta võti: `Notifications.getExpoPushTokenAsync()` → `ExponentPushToken[...]`.
+2. Kui äpp läheb taustale ja mäng käib, registreeri: `POST /api/games/:id/push` kehaga `{ "token": "...", "color": "white" }`. Arvuti vastu võib `color` ära jätta (siis inimese värv). `events: ["end"]` saadab ainult mängu lõpu teate.
+3. Kui äpp tuleb esiplaanile, eemalda: `DELETE /api/games/:id/push` kehaga `{ "token": "..." }`.
+4. Teate `data` väljas on `gameId` ja `event` (`turn` või `end`): avamisel mine otse selle mängu ekraanile.
+
+Registreering on serveri mälus: pärast serveri taaskäivitust registreeri uuesti (näiteks iga kord, kui äpp taustale läheb). Kui `pushAvailable` on `false`, ära teavitusi paku.
+
+## Füüsiline laud
+
+- `GET /api/boards` näitab kõiki laudu, mis on serveriga ühendust võtnud, koos `online` olekuga. Laud ilmub nimekirja pärast esimest ühendust.
+- Mängu viimiseks lauale: `POST /api/board/:id/attach` kehaga `{ "gameId": "..." }`.
+- Kahe laua vaheline mäng: `POST /api/matches` kehaga `{ "white": "laud1", "black": "laud2" }`.
+- Laua tervis ja sensorite test: `GET /api/board/:id/health`.
+
+## Soovitatud järjekord
+
+1. Seaded (Bonjour, võti, `/api/info`) → uus mäng → mängulaud koos SSE-ga. Need annavad töötava mängu.
+2. Mängijad, ajalugu ja ülevaade.
+3. Push-teavitused, ülesanded ja füüsiliste laudade ekraanid.
+
+Täpsed väljad ja näited on `GET /api/openapi.json`-is. Ava see [Swagger Editoris](https://editor.swagger.io) või impordi Postmani.

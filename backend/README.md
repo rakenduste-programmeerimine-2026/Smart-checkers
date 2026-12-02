@@ -52,6 +52,10 @@ Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kaust
 | `ALLOW_OPEN` | – | `true` lubab tootmises (`NODE_ENV=production`) käivitada ilma `API_TOKEN`-ita, näiteks ainult kohtvõrgus |
 | `PORT` | `3000` | Serveri port |
 | `HOST` | `0.0.0.0` | Kuulatav aadress (laud ja telefon on samas võrgus) |
+| `PUSH_NOTIFICATIONS` | sees | `false` lülitab iOS push-teavitused välja |
+| `EXPO_ACCESS_TOKEN` | – | Expo push-teenuse võti, kui Expo projektis on "enhanced security" sees |
+| `MDNS` | sees | `false` lülitab serveri kuulutamise kohtvõrgus (Bonjour) välja |
+| `MDNS_NAME` | `Smart-checkers` | Nimi, millena server äpis paistab |
 
 ## Turvalisus
 
@@ -70,12 +74,30 @@ CORS päiseid server ei saada, sest äpp (Expo) ja laud ei ole brauserid.
 
 Täielik kirjeldus on OpenAPI 3.1 kujul: `GET /api/openapi.json` (võtmeta). Ava see näiteks [Swagger Editoris](https://editor.swagger.io) või impordi Postmani. Test kontrollib, et iga serveri tee on dokumendis kirjas.
 
-Kõik vastused on JSON-is. Vead tulevad kujul `{ "error": "..." }` ja koodiga 400 (vigane sisend), 404 (mängu pole), 409 (pole sinu kord või mäng on läbi) või 422 (ebaseaduslik käik).
+Kõik vastused on JSON-is. Vead tulevad kujul `{ "error": "...", "code": "..." }`: `error` on eestikeelne tekst kasutajale, `code` on masinloetav kood, mille järgi äpp otsustab, mida teha.
+
+| Kood | HTTP | Tähendus |
+| --- | --- | --- |
+| `invalid_input` | 400 | Vigane sisend (vale väli, liiga suur arv, vigane push-võti) |
+| `unauthorized` / `forbidden` | 401 / 403 | Võti puudub või on vale / laua võtmega sinna ei pääse |
+| `game_not_found`, `player_not_found`, `puzzle_not_found`, `board_not_found`, `route_not_found` | 404 | Ei leitud |
+| `stale` | 409 | Seis muutus vahepeal; vastuses on värske `game` |
+| `game_over`, `ai_turn`, `ai_thinking`, `nothing_to_undo`, `no_draw_offer` | 409 | Seis ei luba seda praegu |
+| `name_taken` | 409 | Selle nimega mängija on olemas |
+| `illegal_move` / `invalid_pdn` | 422 / 400 | Ebaseaduslik käik / vigane PDN |
+| `too_large`, `unsupported_media_type` | 413, 415 | Keha on liiga suur või pole JSON |
+| `rate_limited` / `limit_reached` | 429 | Päringulimiit (oota `Retry-After`) / ühenduste, laudade või mängijate piir |
+| `unavailable` | 503 | Teenus ajutiselt maas (näiteks push välja lülitatud) |
+| `internal` | 500 | Serveri viga (üksikasjad ainult logis) |
 
 | Meetod | Tee | Keha | Vastus |
 | --- | --- | --- | --- |
 | `GET` | `/health` | – | `{ status: "ok" }` |
 | `GET` | `/ready` | – | `{ status: "ready", storage: true }` või 503, kui andmekausta ei saa kirjutada |
+| `GET` | `/api/info` | – | `{ name, version, apiVersion, authRequired, claudeAvailable, pushAvailable, features, limits }` (nõuab võtit: äpp kontrollib sellega võtit) |
+| `GET` | `/api/boards` | – | `{ boards: [{ id, online, state, gameId, lastSeenAt, ... }] }` |
+| `POST` | `/api/games/:id/push` | `{ token: "ExponentPushToken[...]", color?, events?: ["turn", "end"] }` | `{ registered, color }` (201) |
+| `DELETE` | `/api/games/:id/push` | `{ token }` | 204 |
 | `POST` | `/api/games` | `{ opponent?: "claude" \| "engine" \| "none", level?: "beginner" \| "medium" \| "strong", humanColor?: "white" \| "black", clockMinutes?: 0–180 }` | `{ game, aiMove }` (AI alustab, kui inimene on must) |
 | `GET` | `/api/games?limit=50&status=ongoing&opponent=engine&playerId=...` | – | `{ games: [{ id, meta, moveCount, result, endedAt?, opponent?, players? }] }` (uuemad eespool, ka kettal olevad; kõik filtrid on valikulised) |
 | `GET` | `/api/games/:id` | – | `{ game }` (mälust või kettalt). Päis `ETag`; `If-None-Match` sama väärtusega annab 304 ilma kehata |
@@ -100,6 +122,9 @@ Kõik vastused on JSON-is. Vead tulevad kujul `{ "error": "..." }` ja koodiga 40
 - **Otseuuendused.** `GET /api/games/:id/events` hoiab ühenduse lahti ja saadab sündmuse `game` (`{ game, aiMove }`) iga muutuse korral: käik äpis või laual, AI hakkab mõtlema, AI käis, tagasivõtt, mängu lõpp. Nii ei pea äpp serverit pidevalt küsitlema. Ühendus saadab iga 15 s `: ping`, et võrk seda kinni ei paneks. Expos sobib näiteks `react-native-sse`, mis lubab saata ka `Authorization` päise. Ühe mängu kohta on lubatud kuni 20 ühendust.
 - **Viigipakkumine.** Arvuti vastu vastab AI kohe: nõustub, kui seis pole tema jaoks selgelt parem. Kahe inimese mängus jääb pakkumine (`drawOffer`) ootele, kuni teine pool nõustub (`offer`) või keeldub (`decline`), ja kaob järgmise käiguga.
 - **Mänguülevaade.** `GET /api/games/:id/review` hindab iga käiku: `best`, `good`, `inaccuracy`, `mistake`, `blunder` või `forced` (ainus käik), koos parema käigu (`best`) ja kaotusega sentinuppudes (`loss`). `summary` annab mõlemale poolele täpsuse (0–100) ja vigade arvu, `keyMoments` kuni 3 suurima veaga käiku. Tulemus jäetakse meelde, kuni mäng muutub. Laual menüüst "Kordus" näitab LCD vea juures "Viga! e3-f4" ja parem käik süttib helesinisena.
+- **Push-teavitused.** Äpp saadab `POST /api/games/:id/push` oma Expo push-võtmega (`ExponentPushToken[...]`, saad `expo-notifications` paketist) ja värviga. Server teatab "Sinu kord", kui selle värvi kord kätte jõuab (vastane käis laual, teises telefonis või arvuti käis), ja "Mäng läbi" tulemusega. `events: ["end"]` saadab ainult lõpu teate. Mõistlik on registreerida, kui äpp läheb taustale, ja `DELETE`-ga eemaldada, kui see tuleb esiplaanile (siis näitab SSE muutused niikuinii). Registreering on mälus: serveri taaskäivituse järel registreeri uuesti. Seadme, mis on äpi kustutanud, eemaldab server ise. Kuni 5 seadet mängu kohta. Välja lülitamine: `PUSH_NOTIFICATIONS=false`.
+- **Serveri leidmine.** Server kuulutab end kohtvõrgus Bonjouriga: teenus `_smartcheckers._tcp`, TXT väljad `version`, `api`, `auth` (1 = võti vajalik) ja `path`. iOS-is leiab selle `NWBrowser` või Expos näiteks `react-native-zeroconf`. Äpi `Info.plist` vajab `NSBonjourServices` (`_smartcheckers._tcp`) ja `NSLocalNetworkUsageDescription`. Nime saab muuta `MDNS_NAME`-ga, välja lülitada `MDNS=false`. Dockeris töötab see ainult `network_mode: host` korral.
+- **Versioonid.** `GET /api/info` annab `apiVersion` (praegu 1). See suureneb ainult siis, kui API muutub mitteühilduvalt, nii et äpp saab vana serveri korral teate näidata.
 - **Analüüs.** `score` on valge vaatenurgast (100 = üks lihtnupp), `summary` on lühike eestikeelne tekst ("Väike eelis valgel") ja `bestMoves` parimad käigud koos ruutudega. Analüüs ja vihje kuuluvad AI päringulimiidi alla.
 
 `aiMove` sisaldab välju `move`, `from`, `path`, `captures`, `promotes`, `source` (`claude` või `engine`), `reason` (AI põhjendus) ja `fallbackReason` (miks kohalik mootor välise AI asemel käis).
