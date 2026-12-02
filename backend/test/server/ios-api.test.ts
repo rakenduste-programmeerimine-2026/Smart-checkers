@@ -232,6 +232,21 @@ describe('push-teavitused API kaudu', () => {
   });
 });
 
+describe('PDN eksport', () => {
+  it('kasutab edetabeli mängijate nimesid', async () => {
+    app = buildApp({ opponents: { engine, claude: firstMove }, players: new PlayerStore() });
+    const mari = (await post('/api/players', { name: 'Mari' })).json().player;
+    const game = (await post('/api/games', { opponent: 'none', players: { white: mari.id } })).json().game;
+    const pdn = (await app.inject({ method: 'GET', url: `/api/games/${game.id}/pdn` })).body;
+    expect(pdn).toContain('[White "Mari"]');
+    expect(pdn).toContain('[Black "Inimene"]');
+    const vsAi = (await post('/api/games', { opponent: 'engine', humanColor: 'black', players: { black: mari.id } })).json().game;
+    const pdn2 = (await app.inject({ method: 'GET', url: `/api/games/${vsAi.id}/pdn` })).body;
+    expect(pdn2).toContain('[Black "Mari"]');
+    expect(pdn2).not.toContain('[White "Mari"]');
+  });
+});
+
 describe('PushNotifier', () => {
   const view = (ply: number, turn: 'white' | 'black', status: 'ongoing' | 'draw' = 'ongoing') => ({
     id: 'g1',

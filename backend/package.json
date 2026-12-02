@@ -2,7 +2,7 @@
   "name": "smart-checkers-server",
   "version": "0.2.0",
   "private": true,
-  "description": "Nutika kabelaua mänguserver: kabe reeglid, AI ja API iOS äpile ning Arduino lauale",
+  "description": "Nutika kabelaua mänguserver: kabe reeglid, AI ja API mobiiliäpile (iOS ja Android) ning Arduino lauale",
   "type": "module",
   "main": "dist/index.js",
   "engines": {

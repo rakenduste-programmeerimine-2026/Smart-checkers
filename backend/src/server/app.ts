@@ -457,7 +457,14 @@ export function buildApp(options: AppOptions): FastifyInstance {
     reply
       .type('application/x-pdn; charset=utf-8')
       .header('content-disposition', `attachment; filename="kabe-${game.id.slice(0, 8)}.pdn"`);
-    return toPdn(store.toRecord(game));
+    const record = store.toRecord(game);
+    // Edetabeli mängijate nimed PDN päisesse ("Inimene" asemel).
+    for (const color of ['white', 'black'] as const) {
+      const id = game.players[color];
+      const name = id ? players.peek(id)?.name : undefined;
+      if (name) record.meta[color] = name;
+    }
+    return toPdn(record);
   });
 
   /**

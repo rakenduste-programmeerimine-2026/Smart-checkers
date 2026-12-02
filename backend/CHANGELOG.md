@@ -2,7 +2,7 @@
 
 Vorming: [Keep a Changelog](https://keepachangelog.com/et/1.1.0/), versioonid [SemVer](https://semver.org/lang/et/) järgi.
 
-## [0.2.0] – ootel
+## [0.2.0] – 2026-12-02
 
 Mobiiliäpi (iOS ja Android) jaoks vajalik backend.
 
@@ -16,6 +16,7 @@ Mobiiliäpi (iOS ja Android) jaoks vajalik backend.
 - Push-registreerimisel valikulised `platform` (`ios`/`android`) ja Androidi teavituste kanal `channelId`; `GET /api/info` näitab `platforms`.
 
 ### Muudetud
+- PDN ekspordis on edetabeli mängijate nimed ("Inimene" asemel).
 - Tundmatu laua lugemine (`GET /api/board/:id`, `/health`) annab 404 `board_not_found`, mitte ei loo uut lauda. Laud ise registreerub esimese `POST /state` päringuga.
 
 ## [0.1.0] – 2026-12-02
