@@ -2,7 +2,17 @@
 
 Siia tuleb iOS äpp (Expo, React Native, TypeScript), mis juhib nutikat kabelauda ja suhtleb mänguserveriga ([`../backend`](../backend)). Server on valmis: see juhend ütleb, mida äpp peab tegema ja millist API-d iga ekraan kasutab.
 
-## Alustamine
+## Kuidas alustada
+
+1. **Töövoog.** Tee iga töö jaoks GitHubi issue ja oma haru (näiteks `feat/frontend-setup`). Maini otse ei pushita: töö läheb sisse PR-iga, mille kirjelduses on `Closes #N`. Commit-sõnumid on Angulari stiilis (`feat(app): ...`, `fix(board): ...`).
+2. **Server enda masinas.** Kaustas `../backend`: `npm ci`, siis `npm run dev` (port 3000). Arenduses töötab server ilma võtmeta. Võtme proovimiseks sea `API_TOKEN` (vähemalt 16 märki) ja saada see päises `Authorization: Bearer <võti>`.
+3. **Expo projekt.** Käivita allolevad käsud selles kaustas (`frontend/`).
+4. **Ekraanid.** Tee need järjekorras, mis on all osas [Soovitatud järjekord](#soovitatud-järjekord). Esimesed kolm ekraani (seaded, uus mäng, mängulaud) annavad juba töötava mängu.
+5. **Tehnoloogia.** Expo (React Native, TypeScript). Bonjour (serveri automaatne leidmine) vajab development buildi (`npx expo run:ios`), Expo Go-ga see ei tööta. Alguses sisesta serveri aadress käsitsi.
+
+Kui API-s on midagi puudu või ebaselge, tee issue või küsi backendi tegijalt.
+
+## Expo projekti loomine
 
 ```bash
 npx create-expo-app@latest . --template blank-typescript
