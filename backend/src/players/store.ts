@@ -59,26 +59,53 @@ const NAME_RE = /^[\p{L}\p{N} _.-]{1,24}$/u;
 
 const emptyStats = (): PlayerStats => ({ games: 0, wins: 0, losses: 0, draws: 0, streak: 0, byOpponent: {} });
 
+/** Kuhu mängijad salvestatakse: fail või Supabase. */
+export interface PlayerPersistence {
+  load(): Promise<Player[]>;
+  /** Kõik mängijad korraga (puuduvad kustutatakse). */
+  save(players: Player[]): Promise<void>;
+}
+
+/** Kõik mängijad ühes JSON-failis; kirjutatakse ajutisest failist ümber nimetades. */
+export function filePlayers(file: string): PlayerPersistence {
+  return {
+    async load() {
+      try {
+        const data = JSON.parse(await readFile(file, 'utf8')) as { players?: Player[] };
+        return data.players ?? [];
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+        return [];
+      }
+    },
+    async save(players) {
+      await mkdir(dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, `${JSON.stringify({ players }, null, 2)}\n`, 'utf8');
+      await rename(tmp, file);
+    },
+  };
+}
+
 export class PlayerStore {
   private players = new Map<string, Player>();
   private loaded: Promise<void> | null = null;
   private saving: Promise<void> = Promise.resolve();
+  private readonly persistence: PlayerPersistence | undefined;
 
+  /** `storage`: failitee, Supabase vms; puudumisel ainult mälus. */
   constructor(
-    private readonly file?: string,
+    storage?: string | PlayerPersistence,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.persistence = typeof storage === 'string' ? filePlayers(storage) : storage;
+  }
 
-  /** Loeb mängijad failist (üks kord). */
+  /** Loeb mängijad (üks kord). */
   async ready(): Promise<void> {
     this.loaded ??= (async () => {
-      if (!this.file) return;
-      try {
-        const data = JSON.parse(await readFile(this.file, 'utf8')) as { players?: Player[] };
-        for (const p of data.players ?? []) this.players.set(p.id, p);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-      }
+      if (!this.persistence) return;
+      for (const p of await this.persistence.load()) this.players.set(p.id, p);
     })();
     return this.loaded;
   }
@@ -201,19 +228,12 @@ export class PlayerStore {
     return sorted.map(({ history: _history, ...p }, i) => ({ ...p, title: rankTitle(p.rating), rank: i + 1 }));
   }
 
-  /** Salvestused tehakse järjest; fail kirjutatakse ajutisest failist ümber nimetades. */
+  /** Salvestused tehakse järjest, igaüks praeguse seisu koopiaga. */
   private save(): Promise<void> {
-    const file = this.file;
-    if (!file) return Promise.resolve();
-    const snapshot = `${JSON.stringify({ players: [...this.players.values()] }, null, 2)}\n`;
-    this.saving = this.saving
-      .catch(() => {})
-      .then(async () => {
-        await mkdir(dirname(file), { recursive: true });
-        const tmp = `${file}.${process.pid}.tmp`;
-        await writeFile(tmp, snapshot, 'utf8');
-        await rename(tmp, file);
-      });
+    const persistence = this.persistence;
+    if (!persistence) return Promise.resolve();
+    const snapshot = structuredClone([...this.players.values()]);
+    this.saving = this.saving.catch(() => {}).then(() => persistence.save(snapshot));
     return this.saving;
   }
 }

@@ -7,6 +7,8 @@
  *   ANTHROPIC_API_KEY     Claude API võti välise AI vastase jaoks
  *   AI_MODEL              Claude mudel, vaikimisi claude-opus-5-5
  *   DATA_DIR              kuhu mängud salvestatakse, vaikimisi ./data
+ *   SUPABASE_URL          Supabase'i projekti aadress: siis salvestatakse Supabase'i, mitte faili
+ *   SUPABASE_SECRET_KEY   Supabase'i salajane võti (sb_secret_... või service_role), ainult serveris
  *   API_TOKEN             äpi ligipääsuvõti (vähemalt 16 märki)
  *   BOARD_TOKEN           laua ligipääsuvõti (vähemalt 16 märki)
  *   RATE_LIMIT_PER_MIN    tavaliste päringute limiit IP kohta minutis, vaikimisi 300
@@ -20,9 +22,7 @@
  */
 import { createClaudeOpponent, DEFAULT_CLAUDE_MODEL } from '../ai/claude.js';
 import { createEngineOpponent } from '../ai/opponent.js';
-import { join } from 'node:path';
-import { PlayerStore } from '../players/store.js';
-import { GameStore as RecordStore } from '../record/store.js';
+import { createStorage, type Storage } from '../storage/select.js';
 import { API_VERSION, buildApp, serverVersion } from './app.js';
 import { startDiscovery } from './discovery.js';
 import { PushNotifier, expoSender } from '../push/expo.js';
@@ -35,8 +35,10 @@ const positiveInt = (value: string | undefined, fallback: number): number => {
 };
 
 let trustProxy: ReturnType<typeof parseTrustProxy>;
+let storage: Storage;
 try {
   checkProductionAccess(env);
+  storage = createStorage(env);
   trustProxy = parseTrustProxy(env.TRUST_PROXY);
 } catch (error) {
   // Seadistusviga: selge teade ilma pinujäljeta.
@@ -46,12 +48,10 @@ try {
 
 const engine = createEngineOpponent();
 const pushOff = env.PUSH_NOTIFICATIONS === 'false';
-const dataDir = env.DATA_DIR || 'data';
 const app = buildApp({
   logger: true,
-  records: new RecordStore(dataDir),
-  // Laiend pole .json, et mängude nimekiri seda mänguks ei peaks.
-  players: new PlayerStore(join(dataDir, 'players.data')),
+  records: storage.records,
+  players: storage.players,
   trustProxy,
   claudeAvailable: Boolean(env.ANTHROPIC_API_KEY),
   ...(pushOff
@@ -79,6 +79,8 @@ const app = buildApp({
     }),
   },
 });
+
+app.log.info(`Andmed: ${storage.kind === 'supabase' ? 'Supabase' : 'failid'} (${storage.where})`);
 
 if (!env.API_TOKEN && !env.BOARD_TOKEN) {
   app.log.warn('API_TOKEN ja BOARD_TOKEN pole seatud: kõik samas võrgus saavad serverit kasutada. Sea need enne päris kasutust.');

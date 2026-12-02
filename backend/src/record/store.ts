@@ -29,7 +29,7 @@ export function summarize(record: GameRecord): GameSummary {
   return summary;
 }
 
-const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 function checkId(id: string): string {
   // Kaitse kataloogist väljumise eest (näiteks "../x").
@@ -37,7 +37,24 @@ function checkId(id: string): string {
   return id;
 }
 
-export class GameStore {
+/** Kuhu mängud salvestatakse: failid (GameStore) või Supabase (SupabaseRecordStore). */
+export interface RecordStorage {
+  save(record: GameRecord): Promise<void>;
+  load(id: string): Promise<GameRecord | null>;
+  delete(id: string): Promise<boolean>;
+  /** Kõik mängud, uuemad eespool. */
+  list(): Promise<GameSummary[]>;
+  /** Kas salvestamine töötab (/ready). */
+  writable(): Promise<boolean>;
+}
+
+/** Kas salvestis on piisavalt terve, et seda nimekirjas näidata. */
+export function isValidRecord(record: unknown): record is GameRecord {
+  const r = record as GameRecord | null;
+  return Boolean(r && typeof r.meta?.startedAt === 'string' && Array.isArray(r.moves) && r.result);
+}
+
+export class GameStore implements RecordStorage {
   /**
    * Kokkuvõtted faili versiooni järgi, et nimekiri ei loeks iga kord kõiki faile.
    * Versioon = muutmisaeg, suurus ja inode, sest ainult muutmisaeg võib kiirel
@@ -111,7 +128,7 @@ export class GameStore {
     let summary: GameSummary | null = null;
     try {
       const record = await this.load(id);
-      if (record && typeof record.meta?.startedAt === 'string' && Array.isArray(record.moves) && record.result) summary = summarize({ ...record, id });
+      if (isValidRecord(record)) summary = summarize({ ...record, id });
     } catch {
       summary = null;
     }

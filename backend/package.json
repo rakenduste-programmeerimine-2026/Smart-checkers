@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "import:supabase": "node dist/storage/import.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

@@ -143,6 +143,14 @@ Registreering on serveri mälus: pärast serveri taaskäivitust registreeri uues
 - Kahe laua vaheline mäng: `POST /api/matches` kehaga `{ "white": "laud1", "black": "laud2" }`.
 - Laua tervis ja sensorite test: `GET /api/board/:id/health`.
 
+## Supabase
+
+Mänguserver hoiab mänge ja mängijaid Supabase'is (tabelid `checkers_games` ja `checkers_players`), kui serveril on `SUPABASE_URL` ja `SUPABASE_SECRET_KEY` seatud (vt [backendi juhend](../backend/README.md#supabase)). Äpi jaoks ei muutu midagi: mängud, käigud, edetabel ja ajalugu käivad endiselt mänguserveri API kaudu, sest reeglid, AI ja laud on serveris.
+
+- Neid tabeleid äpp otse lugeda ega muuta ei saa: RLS on sees ja avalikelt rollidelt on õigused ära võetud.
+- Kui kasutad samas Supabase'i projektis äpi enda asju (näiteks sisselogimine või profiilid), tee neile oma tabelid ilma `checkers_` eesliiteta.
+- Salajast võtit (`sb_secret_...`) äppi ei panda; äpp kasutab ainult avalikku võtit (`sb_publishable_...`).
+
 ## Soovitatud järjekord
 
 1. Seaded (Bonjour, võti, `/api/info`) → uus mäng → mängulaud koos SSE-ga. Need annavad töötava mängu.

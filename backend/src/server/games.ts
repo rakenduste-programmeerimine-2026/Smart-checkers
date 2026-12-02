@@ -14,7 +14,7 @@ import { reviewGame, type GameReview } from '../analysis/review.js';
 import type { Opponent, OpponentKind, OpponentMove } from '../ai/opponent.js';
 import type { GameRecord, PuzzleState } from '../record/game.js';
 import { gameFromPdn } from '../record/pdn.js';
-import { summarize, type GameStore as RecordStore, type GameSummary } from '../record/store.js';
+import { summarize, type RecordStorage as RecordStore, type GameSummary } from '../record/store.js';
 
 export interface Game {
   id: string;

@@ -43,7 +43,9 @@ Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kaust
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | – | Claude API võti välise AI vastase jaoks. Ilma selleta mängib kohalik mootor. |
 | `AI_MODEL` | `claude-opus-5-5` | Claude mudel |
-| `DATA_DIR` | `data` | Kaust, kuhu mängud JSON-failidena salvestatakse |
+| `DATA_DIR` | `data` | Kaust, kuhu mängud JSON-failidena salvestatakse (kui Supabase'i pole seatud) |
+| `SUPABASE_URL` | – | Supabase'i projekti aadress (`https://<projekt>.supabase.co`). Koos võtmega: mängud ja mängijad on Supabase'is. |
+| `SUPABASE_SECRET_KEY` | – | Supabase'i salajane võti (`sb_secret_...` või vana `service_role`). Ainult serveris, mitte äpis. |
 | `API_TOKEN` | – | Äpi ligipääsuvõti (vähemalt 16 märki) |
 | `BOARD_TOKEN` | – | Laua ligipääsuvõti (vähemalt 16 märki) |
 | `RATE_LIMIT_PER_MIN` | `300` | Tavaliste päringute limiit IP kohta minutis |
@@ -56,6 +58,19 @@ Konteiner töötab tavakasutajana (`node`), salvestab mängud ja mängijad kaust
 | `EXPO_ACCESS_TOKEN` | – | Expo push-teenuse võti, kui Expo projektis on "enhanced security" sees |
 | `MDNS` | sees | `false` lülitab serveri kuulutamise kohtvõrgus (Bonjour) välja |
 | `MDNS_NAME` | `Smart-checkers` | Nimi, millena server äpis paistab |
+
+### Supabase
+
+Vaikimisi on mängud ja mängijad JSON-failidena kaustas `DATA_DIR`. Kui `SUPABASE_URL` ja `SUPABASE_SECRET_KEY` on seatud, hoiab server neid Supabase'i Postgres andmebaasis. Siis jäävad andmed alles ka siis, kui server liigub teise masinasse, ja neid saab vaadata Supabase'i lehel. Server ütleb käivitumisel, kumba kasutab (`Andmed: Supabase (...)` või `Andmed: failid (...)`).
+
+1. **Tabelid.** Käivita Supabase'i SQL Editoris fail [`supabase/migrations/20261203000000_checkers_storage.sql`](supabase/migrations/20261203000000_checkers_storage.sql) või Supabase CLI-ga `supabase db push`. See loob tabelid `checkers_games` ja `checkers_players`. Nimed algavad `checkers_`, et need ei läheks segi äpi enda tabelitega samas projektis.
+2. **Võti.** Supabase'i lehel Project Settings → API Keys: kopeeri **secret** võti (`sb_secret_...`). Avalikku (`sb_publishable_...`) server ei võta.
+3. **Käivita** `SUPABASE_URL=https://<projekt>.supabase.co SUPABASE_SECRET_KEY=sb_secret_... npm start` (või pane need faili `.env` Dockeri jaoks).
+4. **Vanad andmed** (valikuline): `npm run build`, siis `SUPABASE_URL=... SUPABASE_SECRET_KEY=... DATA_DIR=data npm run import:supabase`. Kannab failidest kõik mängud ja mängijad üle; võib korrata, midagi ei kustutata.
+
+Turvalisus: tabelitel on RLS sees ja ühtegi reeglit pole, avalikelt rollidelt (`anon`, `authenticated`) on õigused ära võetud. Äpi avaliku võtmega neid tabeleid lugeda ega muuta ei saa; äpp räägib mängudest ainult mänguserveriga. Salajane võti on ainult serveris (`.env`, mitte gitis ega äpis). Kui tabel puudub, annab `/ready` 503 ja logis on vihje migratsiooni käivitada.
+
+Lauad, otseühendused ja push-registreeringud on endiselt serveri mälus, sest need on lühiajalised.
 
 ## Turvalisus
 
@@ -140,7 +155,7 @@ Kõik vastused on JSON-is. Vead tulevad kujul `{ "error": "...", "code": "..." }
 | `PATCH` | `/api/players/:id` | `{ name }` | `{ player }` |
 | `DELETE` | `/api/players/:id` | – | 204 |
 
-Mängu loomisel saab mängijad siduda: `POST /api/games` kehas `players: { white?: id, black?: id }` (arvuti vastu loeb ainult inimese värv). Kui mäng lõpeb, uuendatakse reitingut üks kord (Elo, algus 1200, esimesed 10 mängu K = 40, edasi K = 24). Arvuti vastastel on püsireiting: arvuti 800/1200/1600, Claude 1000/1400/1700 (algaja/keskmine/tugev). Kahe inimese mängus muutub reiting, kui mõlemad on mängijad. Tiitlid: Algaja (< 1100), Harrastaja, Edasijõudnu (1300+), Ekspert (1500+), Meister (1800+). `stats` sisaldab võite, kaotusi, viike, seeriat (`streak`, + võidud, − kaotused) ja tulemusi vastase kaupa (`byOpponent`). Edetabelisse kantud mängu ei saa tagasi võtta. Laua menüüs valib "Mängija" edetabelist, kes laua taga mängib. Mängijad salvestatakse faili `DATA_DIR/players.data`.
+Mängu loomisel saab mängijad siduda: `POST /api/games` kehas `players: { white?: id, black?: id }` (arvuti vastu loeb ainult inimese värv). Kui mäng lõpeb, uuendatakse reitingut üks kord (Elo, algus 1200, esimesed 10 mängu K = 40, edasi K = 24). Arvuti vastastel on püsireiting: arvuti 800/1200/1600, Claude 1000/1400/1700 (algaja/keskmine/tugev). Kahe inimese mängus muutub reiting, kui mõlemad on mängijad. Tiitlid: Algaja (< 1100), Harrastaja, Edasijõudnu (1300+), Ekspert (1500+), Meister (1800+). `stats` sisaldab võite, kaotusi, viike, seeriat (`streak`, + võidud, − kaotused) ja tulemusi vastase kaupa (`byOpponent`). Edetabelisse kantud mängu ei saa tagasi võtta. Laua menüüs valib "Mängija" edetabelist, kes laua taga mängib. Mängijad salvestatakse faili `DATA_DIR/players.data` või Supabase'i tabelisse `checkers_players` (vt [Supabase](#supabase)).
 
 ### Kabeülesanded
 

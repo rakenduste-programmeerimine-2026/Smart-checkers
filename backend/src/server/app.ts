@@ -18,7 +18,7 @@ import { ratedResults } from '../players/rating.js';
 import { registerPlayerRoutes } from '../players/routes.js';
 import { PlayerStore } from '../players/store.js';
 import { PuzzleLibrary, puzzleGame, type PuzzleDef } from '../puzzles/library.js';
-import type { GameStore as RecordStore } from '../record/store.js';
+import type { RecordStorage as RecordStore } from '../record/store.js';
 import { GameStore, MAX_LISTENERS_PER_GAME, type Game, type GameFilter } from './games.js';
 import { HttpError, codeForStatus, parse } from './http.js';
 import { openApiDocument } from './openapi.js';

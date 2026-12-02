@@ -1,5 +1,5 @@
 # Server koos andmekaustaga: docker compose up -d
-# Võtmed pane faili .env (API_TOKEN, BOARD_TOKEN, ANTHROPIC_API_KEY), seda faili gitti ei panda.
+# Võtmed pane faili .env (API_TOKEN, BOARD_TOKEN, ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_SECRET_KEY), seda faili gitti ei panda.
 services:
   server:
     build: .
@@ -11,6 +11,9 @@ services:
       BOARD_TOKEN: ${BOARD_TOKEN:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
+      # Kui need on seatud, on andmed Supabase'is ja kaust /data jääb kasutamata.
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
     volumes:
       - kabe-data:/data
     restart: unless-stopped

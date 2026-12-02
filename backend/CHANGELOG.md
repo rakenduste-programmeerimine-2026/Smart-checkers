@@ -2,6 +2,12 @@
 
 Vorming: [Keep a Changelog](https://keepachangelog.com/et/1.1.0/), versioonid [SemVer](https://semver.org/lang/et/) järgi.
 
+## [Unreleased]
+
+### Lisatud
+- Supabase: kui `SUPABASE_URL` ja `SUPABASE_SECRET_KEY` on seatud, salvestatakse mängud ja mängijad Supabase'i (tabelid `checkers_games`, `checkers_players`, RLS sees). Ilma nendeta jäävad JSON-failid.
+- SQL migratsioon `supabase/migrations` ja ülekandmise käsk `npm run import:supabase` failidest Supabase'i.
+
 ## [0.2.0] – 2026-12-02
 
 Mobiiliäpi (iOS ja Android) jaoks vajalik backend.
