@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEngineOpponent } from '../../src/ai/opponent.js';
 import { PlayerStore } from '../../src/players/store.js';
 import { GameStore as RecordStore } from '../../src/record/store.js';
@@ -86,9 +86,9 @@ describe('salvestuskaust', () => {
     start(records);
     const id = (await post('/api/games', { opponent: 'none' })).json().game.id;
     await post(`/api/games/${id}/moves`, { move: 'c3-d4' });
-    await new Promise((r) => setTimeout(r, 50));
+    // Oota, kuni käik on kettal (koormatud masinas võib salvestus kauem võtta).
     const fresh = new RecordStore(dir);
-    expect((await fresh.list())[0]?.moveCount).toBe(1);
+    await vi.waitFor(async () => expect((await fresh.list())[0]?.moveCount).toBe(1), { timeout: 5000, interval: 20 });
     // Fail muudetakse väljaspool (näiteks teine protsess).
     const file = join(dir, `${id}.json`);
     const record = JSON.parse(await readFile(file, 'utf8'));
