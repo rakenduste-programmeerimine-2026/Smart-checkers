@@ -26,7 +26,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.16.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "bonjour-service": "^1.4.4",
     "fastify": "^5.12.8",
     "zod": "^4.6.7"
